@@ -82,6 +82,23 @@ fieldset{border-color:#dbe5f0!important;border-radius:12px!important;padding:14p
 .os-sheet{box-shadow:0 0 0 1px #edf1f5;border-radius:7px;padding:14px}
 @media(max-width:700px){header{padding:18px 15px}header>b{font-size:18px}nav{gap:4px}nav a{font-size:12px;padding:9px 10px}main{margin:12px 9px 35px;padding:19px 14px;border-radius:13px}main>h2:first-child{font-size:21px}.grid{grid-template-columns:1fr}td,th{padding:10px 8px;font-size:12px}table{display:block;overflow-x:auto;white-space:nowrap}.os-sheet{overflow-x:auto}}
 }
+/* Refinamento visual 29-11-2026: sem mudanças nas regras ou na impressão */
+@media screen {
+body{background:radial-gradient(circle at 90% 0%,#e5f0ff 0,transparent 36%),#f4f7fc}
+header{background:linear-gradient(125deg,#10233e 0%,#174675 65%,#126caa 100%);border-bottom:1px solid #ffffff26}
+header>b{font-size:clamp(19px,2.4vw,25px);letter-spacing:-.65px}
+nav a{border:1px solid transparent}
+nav a:hover,nav a:focus-visible{border-color:#ffffff40;background:#ffffff20}
+main{box-shadow:0 20px 65px #183b6214,0 2px 8px #183b6208}
+main>h2:first-child{padding-bottom:15px;border-bottom:1px solid #edf1f7}
+button{background:linear-gradient(120deg,#1767b5,#0b80b8);letter-spacing:.1px}
+button:active{transform:translateY(0)}
+input,select,textarea{min-height:42px}
+input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid #8ac5ff;outline-offset:1px}
+a:focus-visible{outline:3px solid #7ebeff;outline-offset:3px}
+@media(max-width:700px){main{box-shadow:0 8px 25px #183b6210}nav{gap:6px}nav a{border:1px solid #ffffff20}button{min-height:43px}}
+@media(prefers-reduced-motion:reduce){button,input,select,textarea,nav a{transition:none!important}}
+}
 </style><header><b>Sistema OS — Lojas e Fábrica</b>{% if me %}<nav><a href="/">Pedidos</a><a href="/new">Nova OS</a><a href="/search">Pesquisar</a><a href="/finance">Balanço</a><a href="/reports">Relatórios</a><a href="/stores">Outras Lojas</a>{% if me.role=='admin' %}<a href="/admin">Administração</a>{% endif %}<a href="/logout">Sair</a></nav>{% endif %}</header><main><h2>{{title}}</h2>'''+body+'</main></html>'
  return render_template_string(html,title=title,me=me(),csrf=session['csrf'],**ctx)
 @app.route('/health')
