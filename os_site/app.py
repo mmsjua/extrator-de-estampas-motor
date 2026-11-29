@@ -259,8 +259,8 @@ def stores_panel():
 @app.route('/reports')
 def reports():
  from datetime import timedelta
- sid=selected_store()
- if sid is None:abort(403)
+ from sqlalchemy import func
+ u=me()
  period=request.args.get('period','day')
  if period not in ('day','week','month'):abort(400)
  today=datetime.now().date()
@@ -268,13 +268,26 @@ def reports():
  elif period=='week':start=today-timedelta(days=today.weekday())
  else:start=today.replace(day=1)
  end=today+timedelta(days=1)
- orders=Order.query.filter(Order.store_id==sid,Order.created>=datetime.combine(start,datetime.min.time()),Order.created<datetime.combine(end,datetime.min.time())).all()
+ available=[s for s in Store.query.order_by(Store.name).all() if allowed_store(s.id)]
+ selected=request.args.get('store','current')
+ if selected=='all':
+  if u.role!='admin':abort(403)
+  chosen=available
+ elif selected=='current':
+  chosen=[s for s in available if s.id==selected_store()]
+ else:
+  try:sid=int(selected)
+  except ValueError:abort(400)
+  if not allowed_store(sid):abort(403)
+  chosen=[s for s in available if s.id==sid]
+ ids=[s.id for s in chosen]
+ orders=(Order.query.filter(Order.store_id.in_(ids),Order.created>=datetime.combine(start,datetime.min.time()),Order.created<datetime.combine(end,datetime.min.time())).all() if ids else [])
  def totals(items):
   total=sum((o.total or Decimal(0) for o in items),Decimal(0))
   received=sum((paid(o) for o in items),Decimal(0))
   return {'count':len(items),'total':total,'received':received,'remaining':total-received}
+ by_store=[(s.name,totals([o for o in orders if o.store_id==s.id])) for s in chosen]
  by_seller={}
- for o in orders:by_seller.setdefault(o.attendant or 'Não informado',[]).append(o)
- sellers=[(name,totals(items)) for name,items in sorted(by_seller.items())]
- store=db.session.get(Store,sid)
- return page('Relatórios','''<div class="no-print"><p><a href="/reports?period=day">Relatório do Dia</a> | <a href="/reports?period=week">Relatório da Semana</a> | <a href="/reports?period=month">Relatório do Mês</a></p><button onclick="window.print()">Imprimir / Salvar PDF</button></div><h3>{{store.name}} — {{label}} ({{start.strftime('%d/%m/%Y')}} a {{today.strftime('%d/%m/%Y')}})</h3><h3>Total da loja</h3><table><tr><th>Pedidos</th><th>Vendido</th><th>Recebido</th><th>Pendente</th></tr><tr><td>{{summary.count}}</td><td>R$ {{summary.total}}</td><td>R$ {{summary.received}}</td><td>R$ {{summary.remaining}}</td></tr></table><h3>Por vendedor</h3><table><tr><th>Vendedor</th><th>Pedidos</th><th>Vendido</th><th>Recebido</th><th>Pendente</th></tr>{% for name,t in sellers %}<tr><td>{{name}}</td><td>{{t.count}}</td><td>R$ {{t.total}}</td><td>R$ {{t.received}}</td><td>R$ {{t.remaining}}</td></tr>{% endfor %}</table>''',store=store,label={'day':'Dia','week':'Semana','month':'Mês'}[period],start=start,today=today,summary=totals(orders),sellers=sellers)
+ for o in orders:by_seller.setdefault((o.store_id,o.attendant or 'Não informado'),[]).append(o)
+ sellers=[(next((s.name for s in chosen if s.id==sid),'Loja'),name,totals(items)) for (sid,name),items in sorted(by_seller.items())]
+ return page('Relatórios por loja','''<div class="no-print"><form method="get" class="grid" style="align-items:end"><label>Período<select name="period"><option value="day" {% if period=='day' %}selected{% endif %}>Hoje</option><option value="week" {% if period=='week' %}selected{% endif %}>Semana</option><option value="month" {% if period=='month' %}selected{% endif %}>Mês</option></select></label><label>Loja<select name="store"><option value="current" {% if selected=='current' %}selected{% endif %}>Loja atual</option>{% if me.role=='admin' %}<option value="all" {% if selected=='all' %}selected{% endif %}>Todas as lojas</option>{% endif %}{% for s in stores %}<option value="{{s.id}}" {% if selected==s.id|string %}selected{% endif %}>{{s.name}}</option>{% endfor %}</select></label><button type="submit">Aplicar filtros</button></form><p><button type="button" onclick="window.print()">Imprimir / Salvar PDF</button></p></div><p><b>{{start.strftime('%d/%m/%Y')}} a {{today.strftime('%d/%m/%Y')}}</b></p><h3>Resumo geral</h3><table><tr><th>Pedidos</th><th>Vendido</th><th>Recebido</th><th>Pendente</th></tr><tr><td>{{summary.count}}</td><td>R$ {{summary.total}}</td><td>R$ {{summary.received}}</td><td>R$ {{summary.remaining}}</td></tr></table><h3>Resultado por loja</h3><table><tr><th>Loja</th><th>Pedidos</th><th>Vendido</th><th>Recebido</th><th>Pendente</th></tr>{% for name,t in by_store %}<tr><td>{{name}}</td><td>{{t.count}}</td><td>R$ {{t.total}}</td><td>R$ {{t.received}}</td><td>R$ {{t.remaining}}</td></tr>{% endfor %}</table><h3>Por atendente</h3><table><tr><th>Loja</th><th>Atendente</th><th>Pedidos</th><th>Vendido</th><th>Recebido</th><th>Pendente</th></tr>{% for store,name,t in sellers %}<tr><td>{{store}}</td><td>{{name}}</td><td>{{t.count}}</td><td>R$ {{t.total}}</td><td>R$ {{t.received}}</td><td>R$ {{t.remaining}}</td></tr>{% endfor %}</table>''',period=period,selected=selected,stores=available,start=start,today=today,summary=totals(orders),by_store=by_store,sellers=sellers)
