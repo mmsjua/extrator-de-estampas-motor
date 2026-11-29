@@ -146,7 +146,7 @@ def setup():
  return page('Configurar primeira loja','''<form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><label>Loja<input name="store" required></label><label>Usuário administrador<input name="name" required></label><label>Senha (mínimo 3 caracteres)<input name="password" type="password" minlength="3" required></label><button>Criar</button></form>''')
 @app.route('/login',methods=['GET','POST'])
 def login():
- if not User.query.first():return redirect('/setup')
+ # A tela de login permanece acessivel mesmo quando nao ha usuarios no banco.
  if request.method=='POST':
   u=User.query.filter_by(name=request.form.get('name')).first()
   if u and check_password_hash(u.password,request.form.get('password','')):session.clear();session['uid']=u.id;return redirect('/')
