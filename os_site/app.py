@@ -15,13 +15,30 @@ class Store(db.Model):
  id=db.Column(db.Integer,primary_key=True);name=db.Column(db.String(100));logo=db.Column(db.Text)
 class User(db.Model):
  id=db.Column(db.Integer,primary_key=True);name=db.Column(db.String(80),unique=True);password=db.Column(db.String(255));store_id=db.Column(db.Integer);role=db.Column(db.String(15),default='loja')
+class UserStoreBlock(db.Model):
+ id=db.Column(db.Integer,primary_key=True)
+ user_id=db.Column(db.Integer,nullable=False)
+ store_id=db.Column(db.Integer,nullable=False)
+ __table_args__=(db.UniqueConstraint('user_id','store_id'),)
 class Order(db.Model):
  id=db.Column(db.Integer,primary_key=True);store_id=db.Column(db.Integer);attendant=db.Column(db.String(100));client=db.Column(db.String(100));phone=db.Column(db.String(30));created=db.Column(db.DateTime,default=datetime.utcnow);delivery=db.Column(db.String(20));product=db.Column(db.String(40));collar=db.Column(db.String(40));sleeve=db.Column(db.String(30));sizes=db.Column(db.Text);notes=db.Column(db.Text);art=db.Column(db.Text);total=db.Column(db.Numeric(12,2));method=db.Column(db.String(30))
 class Payment(db.Model):
  id=db.Column(db.Integer,primary_key=True);order_id=db.Column(db.Integer);amount=db.Column(db.Numeric(12,2));created=db.Column(db.DateTime,default=datetime.utcnow)
 with app.app_context():db.create_all()
 def me():return db.session.get(User,session.get('uid')) if session.get('uid') else None
-def access(o):return me() and (me().role=='admin' or o.store_id==me().store_id)
+def allowed_store(store_id):
+ u=me()
+ return bool(u and db.session.get(Store,store_id) and (u.role=='admin' or not UserStoreBlock.query.filter_by(user_id=u.id,store_id=store_id).first()))
+def selected_store():
+ u=me()
+ if not u:return None
+ sid=session.get('active_store',u.store_id)
+ if not allowed_store(sid):sid=u.store_id if allowed_store(u.store_id) else next((x.id for x in Store.query.order_by(Store.id).all() if allowed_store(x.id)),None)
+ return sid
+def access(o):return allowed_store(o.store_id)
+def visible_orders():
+ sid=selected_store()
+ return Order.query.filter_by(store_id=sid) if sid is not None else Order.query.filter(Order.id==-1)
 def paid(o):return sum((x.amount for x in Payment.query.filter_by(order_id=o.id)),Decimal(0))
 def pct(o):return round(100*float(paid(o)/o.total)) if o.total else 0
 @app.before_request
@@ -31,7 +48,7 @@ def protect():
  if request.method=='POST' and request.form.get('csrf')!=session['csrf']:abort(403)
  if request.endpoint not in ('setup','login','health') and not me():return redirect('/login')
 def page(title,body,**ctx):
- html='''<!doctype html><html lang="pt-br"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{title}}</title><style>body{font:15px Arial;margin:0;background:#f2f5fa;color:#20314b}header{background:#203e68;color:white;padding:18px}nav a{color:white;margin-right:18px}main{max-width:900px;margin:20px auto;background:white;padding:22px;border-radius:10px}input,textarea,select{padding:10px;border:1px solid #aab9c9;border-radius:5px;max-width:100%;box-sizing:border-box}label{display:block;margin:10px 0}button{padding:10px 20px;background:#145bb2;color:white;border:0;border-radius:5px;cursor:pointer}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px} .art{height:340px;border:2px dashed #9caac0;display:flex;justify-content:center;align-items:center;overflow:hidden}.art img{max-width:100%;max-height:100%;object-fit:contain}table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px solid #ddd;text-align:left}@media(max-width:650px){.grid{grid-template-columns:1fr}}@media print{header,.no-print{display:none}main{margin:0;padding:0;max-width:none;border:0}h2{margin:2mm 0;font-size:16px}p{margin:2mm 0;font-size:11px}.art{height:105mm;break-inside:avoid} .art img{max-width:100%;max-height:100%;object-fit:contain}@page{size:A4 portrait;margin:9mm}}</style><header><b>Sistema OS — Lojas e Fábrica</b>{% if me %}<nav><a href="/">Pedidos</a><a href="/new">Nova OS</a><a href="/search">Pesquisar</a><a href="/finance">Balanço</a>{% if me.role=='admin' %}<a href="/admin">Administração</a>{% endif %}<a href="/logout">Sair</a></nav>{% endif %}</header><main><h2>{{title}}</h2>'''+body+'</main></html>'
+ html='''<!doctype html><html lang="pt-br"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{title}}</title><style>body{font:15px Arial;margin:0;background:#f2f5fa;color:#20314b}header{background:#203e68;color:white;padding:18px}nav a{color:white;margin-right:18px}main{max-width:900px;margin:20px auto;background:white;padding:22px;border-radius:10px}input,textarea,select{padding:10px;border:1px solid #aab9c9;border-radius:5px;max-width:100%;box-sizing:border-box}label{display:block;margin:10px 0}button{padding:10px 20px;background:#145bb2;color:white;border:0;border-radius:5px;cursor:pointer}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px} .art{height:340px;border:2px dashed #9caac0;display:flex;justify-content:center;align-items:center;overflow:hidden}.art img{max-width:100%;max-height:100%;object-fit:contain}table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px solid #ddd;text-align:left}@media(max-width:650px){.grid{grid-template-columns:1fr}}@media print{header,.no-print{display:none}main{margin:0;padding:0;max-width:none;border:0}h2{margin:2mm 0;font-size:16px}p{margin:2mm 0;font-size:11px}.art{height:105mm;break-inside:avoid} .art img{max-width:100%;max-height:100%;object-fit:contain}@page{size:A4 portrait;margin:9mm}}</style><header><b>Sistema OS — Lojas e Fábrica</b>{% if me %}<nav><a href="/">Pedidos</a><a href="/new">Nova OS</a><a href="/search">Pesquisar</a><a href="/finance">Balanço</a><a href="/reports">Relatórios</a><a href="/stores">Outras Lojas</a>{% if me.role=='admin' %}<a href="/admin">Administração</a>{% endif %}<a href="/logout">Sair</a></nav>{% endif %}</header><main><h2>{{title}}</h2>'''+body+'</main></html>'
  return render_template_string(html,title=title,me=me(),csrf=session['csrf'],**ctx)
 @app.route('/health')
 def health():return {'ok':True}
@@ -53,8 +70,8 @@ def login():
 def logout():session.clear();return redirect('/login')
 @app.route('/')
 def home():
- orders=[o for o in Order.query.order_by(Order.id.desc()).limit(100).all() if access(o)]
- return page('Pedidos','''<p><a href="/new">+ Abrir pedido</a></p><table><tr><th>OS</th><th>Cliente</th><th>Pagamento</th></tr>{% for o in orders %}<tr><td><a href="/os/{{o.id}}">{{'%06d'|format(o.id)}}</a></td><td>{{o.client}}</td><td>{{pct(o)}}% pago</td></tr>{% endfor %}</table>''',orders=orders,pct=pct)
+ orders=visible_orders().order_by(Order.id.desc()).limit(100).all()
+ return page('Pedidos','''<p><b>Loja atual: {{store_name}}</b></p><p><a href="/new">+ Abrir pedido</a></p><table><tr><th>OS</th><th>Cliente</th><th>Pagamento</th></tr>{% for o in orders %}<tr><td><a href="/os/{{o.id}}">{{'%06d'|format(o.id)}}</a></td><td>{{o.client}}</td><td>{{pct(o)}}% pago</td></tr>{% endfor %}</table>''',orders=orders,pct=pct,store_name=(db.session.get(Store,selected_store()).name if selected_store() else 'Sem acesso'))
 FORM='''<form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><div class="grid"><label>Atendente<input name="attendant" value="{{o.attendant if o else ''}}" required></label><label>Cliente<input name="client" value="{{o.client if o else ''}}" required></label><label>WhatsApp<input name="phone" value="{{o.phone if o else ''}}"></label><label>Data de entrega<input type="date" name="delivery" value="{{o.delivery if o else ''}}"></label><label>Tipo de confecção<select name="product"><option value="">Selecione</option>{% for tipo in ["Sublimação","Bordado","Serigrafia"] %}<option value="{{tipo}}" {% if o and o.product==tipo %}selected{% endif %}>{{tipo}}</option>{% endfor %}</select></label><label>Gola<select name="collar"><option>Careca</option><option>Polo</option><option>V</option></select></label><label>Manga<select name="sleeve"><option>Curta</option><option>Longa</option></select></label></div><fieldset style="border:1px solid #ccd6e2;border-radius:8px;margin:12px 0"><legend><b>Tamanhos e quantidades</b></legend><div style="font-size:12px;color:#526477">Preencha somente os tamanhos solicitados. Para pedidos antigos, o texto salvo continua disponível abaixo.</div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(72px,1fr));gap:6px">{% for t in ['2','4','6','8','10','12','14','16','P','M','G','GG','EX'] %}<label style="font-size:12px;text-align:center">{{t}}<input type="number" min="0" name="size_{{t}}" style="width:100%" placeholder="Qtd."></label>{% endfor %}</div><label>Resumo dos tamanhos<textarea name="sizes" id="sizes" rows="2" style="width:100%">{{o.sizes if o else ''}}</textarea></label></fieldset><label><b>ARTE — espaço ampliado</b> (Ctrl+V ou escolher arquivo)<input type="file" id="file" accept="image/*"></label><div class="art" id="area" tabindex="0"><img id="img" src="{{o.art if o and o.art else ''}}"></div><input type="hidden" name="art" id="art" value="{{o.art if o and o.art else ''}}"><label>Observações<textarea name="notes" style="width:100%">{{o.notes if o else ''}}</textarea></label><div class="grid"><label>Valor total<input name="total" type="number" step=".01" min="0" value="{{o.total if o else ''}}" required></label><label>Pagamento recebido agora<input name="entry" type="number" step=".01" min="0" value="0"></label><label>Forma de pagamento<select name="method"><option>Pix</option><option>Dinheiro</option><option>Cartão</option></select></label></div><button>Salvar</button></form><script>document.querySelectorAll('[name^="size_"]').forEach(el=>el.addEventListener('input',()=>{let parts=[...document.querySelectorAll('[name^="size_"]')].filter(x=>Number(x.value)>0).map(x=>x.name.slice(5)+': '+x.value);document.getElementById('sizes').value=parts.join(' | ')}));function add(f){if(!f||!f.type.startsWith('image/'))return;let r=new FileReader;r.onload=()=>{document.getElementById('img').src=r.result;document.getElementById('art').value=r.result};r.readAsDataURL(f)}document.getElementById('file').onchange=e=>add(e.target.files[0]);document.getElementById('area').addEventListener('paste',e=>{for(let i of e.clipboardData.items)if(i.type.startsWith('image/')){add(i.getAsFile());e.preventDefault();break}});</script>'''
 def save(o):
  f=request.form
@@ -68,7 +85,7 @@ def save(o):
 @app.route('/new',methods=['GET','POST'])
 def new():
  if request.method=='POST':
-  o=Order(store_id=me().store_id);db.session.add(o);save(o);db.session.commit();return redirect('/os/'+str(o.id))
+  o=Order(store_id=selected_store());db.session.add(o);save(o);db.session.commit();return redirect('/os/'+str(o.id))
  return page('Nova OS',FORM,o=None)
 @app.route('/os/<int:id>/edit',methods=['GET','POST'])
 def edit(id):
@@ -122,11 +139,11 @@ def pay(id):
 def search():
  q=request.args.get('q','').strip();orders=[]
  if q:
-  orders=[o for o in Order.query.order_by(Order.id.desc()).limit(2000).all() if access(o) and (q.lower() in (o.client or '').lower() or q in str(o.id).zfill(6) or (any(c.isdigit() for c in q) and re.sub(r'\D','',q) in re.sub(r'\D','',o.phone or '')))][:100]
+  orders=[o for o in visible_orders().order_by(Order.id.desc()).all() if (q.lower() in (o.client or '').lower() or q in str(o.id).zfill(6) or (any(c.isdigit() for c in q) and re.sub(r'\D','',q) in re.sub(r'\D','',o.phone or '')))][:100]
  return page('Pesquisar OS','''<form><input name="q" value="{{q}}" placeholder="Cliente, WhatsApp ou OS"><button>Pesquisar</button></form>{% for o in orders %}<p><a href="/os/{{o.id}}">OS {{'%06d'|format(o.id)}} — {{o.client}} — {{o.phone}}</a></p>{% endfor %}''',q=q,orders=orders)
 @app.route('/finance')
 def finance():
- stores=Store.query.all() if me().role=='admin' else [db.session.get(Store,me().store_id)]
+ stores=[db.session.get(Store,selected_store())] if selected_store() else []
  rows=[]
  for s in stores:
   oo=Order.query.filter_by(store_id=s.id).all();rows.append((s.name,sum((o.total for o in oo),Decimal(0)),sum((paid(o) for o in oo),Decimal(0))))
@@ -137,6 +154,13 @@ def admin():
  if request.method=='POST':
   f=request.form
   if f.get('kind')=='store':db.session.add(Store(name=f['name']))
+  elif f.get('kind')=='permission':
+   uid=int(f['user']);sid=int(f['store'])
+   u=db.get_or_404(User,uid);db.get_or_404(Store,sid)
+   if u.role=='admin':abort(400)
+   block=UserStoreBlock.query.filter_by(user_id=uid,store_id=sid).first()
+   if f.get('allow')=='yes' and block:db.session.delete(block)
+   elif f.get('allow')=='no' and not block:db.session.add(UserStoreBlock(user_id=uid,store_id=sid))
   elif f.get('kind')=='user':
    if len(f.get('password',''))<10:abort(400)
    db.session.add(User(name=f['name'],password=generate_password_hash(f['password']),store_id=int(f['store'])))
@@ -144,4 +168,37 @@ def admin():
    s=db.get_or_404(Store,int(f['store']))
    if f.get('logo','').startswith('data:image/') and len(f['logo'])<2000000:s.logo=f['logo']
   db.session.commit();return redirect('/admin')
- return page('Administração','''<h3>Cadastrar loja</h3><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="store"><input name="name" placeholder="Nome da loja"><button>Cadastrar</button></form><h3>Login de filial</h3><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="user"><input name="name" placeholder="Login"><input name="password" type="password" placeholder="Senha 10+ caracteres"><select name="store">{% for s in stores %}<option value="{{s.id}}">{{s.name}}</option>{% endfor %}</select><button>Criar</button></form><h3>Logomarca</h3><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="logo"><select name="store">{% for s in stores %}<option value="{{s.id}}">{{s.name}}</option>{% endfor %}</select><input type="file" id="file" accept="image/*"><input type="hidden" id="logo" name="logo"><button>Salvar</button></form><script>document.getElementById('file').onchange=e=>{let r=new FileReader;r.onload=()=>document.getElementById('logo').value=r.result;r.readAsDataURL(e.target.files[0])}</script>''',stores=Store.query.all())
+ return page('Administração','''<h3>Cadastrar loja</h3><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="store"><input name="name" placeholder="Nome da loja"><button>Cadastrar</button></form><h3>Login de filial</h3><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="user"><input name="name" placeholder="Login"><input name="password" type="password" placeholder="Senha 10+ caracteres"><select name="store">{% for s in stores %}<option value="{{s.id}}">{{s.name}}</option>{% endfor %}</select><button>Criar</button></form><h3>Permissões de acesso às lojas</h3><p>Todos os usuários têm acesso por padrão. O Master pode restringir cada loja.</p><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="permission"><select name="user">{% for u in users if u.role!='admin' %}<option value="{{u.id}}">{{u.name}}</option>{% endfor %}</select><select name="store">{% for s in stores %}<option value="{{s.id}}">{{s.name}}</option>{% endfor %}</select><select name="allow"><option value="no">Bloquear acesso</option><option value="yes">Liberar acesso</option></select><button>Aplicar</button></form><h3>Bloqueios atuais</h3>{% for b in blocks %}<p>{{user_names.get(b.user_id,'Usuário')}} — {{store_names.get(b.store_id,'Loja')}} (bloqueado)</p>{% endfor %}<h3>Logomarca</h3><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="logo"><select name="store">{% for s in stores %}<option value="{{s.id}}">{{s.name}}</option>{% endfor %}</select><input type="file" id="file" accept="image/*"><input type="hidden" id="logo" name="logo"><button>Salvar</button></form><script>document.getElementById('file').onchange=e=>{let r=new FileReader;r.onload=()=>document.getElementById('logo').value=r.result;r.readAsDataURL(e.target.files[0])}</script>''',stores=Store.query.all(),users=User.query.all(),blocks=UserStoreBlock.query.all(),user_names={u.id:u.name for u in User.query.all()},store_names={x.id:x.name for x in Store.query.all()})
+
+@app.route('/stores',methods=['GET','POST'])
+def stores_panel():
+ if request.method=='POST':
+  sid=int(request.form.get('store',0))
+  if not allowed_store(sid):abort(403)
+  session['active_store']=sid
+  return redirect('/')
+ stores=[x for x in Store.query.order_by(Store.name).all() if allowed_store(x.id)]
+ return page('Outras Lojas','''<p>Escolha uma loja para consultar pedidos, planilhas e relatórios. Os valores permanecem separados.</p><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><select name="store">{% for s in stores %}<option value="{{s.id}}" {% if s.id==active %}selected{% endif %}>{{s.name}}</option>{% endfor %}</select><button>Entrar na loja</button></form>''',stores=stores,active=selected_store())
+
+@app.route('/reports')
+def reports():
+ from datetime import timedelta
+ sid=selected_store()
+ if sid is None:abort(403)
+ period=request.args.get('period','day')
+ if period not in ('day','week','month'):abort(400)
+ today=datetime.now().date()
+ if period=='day':start=today
+ elif period=='week':start=today-timedelta(days=today.weekday())
+ else:start=today.replace(day=1)
+ end=today+timedelta(days=1)
+ orders=Order.query.filter(Order.store_id==sid,Order.created>=datetime.combine(start,datetime.min.time()),Order.created<datetime.combine(end,datetime.min.time())).all()
+ def totals(items):
+  total=sum((o.total or Decimal(0) for o in items),Decimal(0))
+  received=sum((paid(o) for o in items),Decimal(0))
+  return {'count':len(items),'total':total,'received':received,'remaining':total-received}
+ by_seller={}
+ for o in orders:by_seller.setdefault(o.attendant or 'Não informado',[]).append(o)
+ sellers=[(name,totals(items)) for name,items in sorted(by_seller.items())]
+ store=db.session.get(Store,sid)
+ return page('Relatórios','''<div class="no-print"><p><a href="/reports?period=day">Relatório do Dia</a> | <a href="/reports?period=week">Relatório da Semana</a> | <a href="/reports?period=month">Relatório do Mês</a></p><button onclick="window.print()">Imprimir / Salvar PDF</button></div><h3>{{store.name}} — {{label}} ({{start.strftime('%d/%m/%Y')}} a {{today.strftime('%d/%m/%Y')}})</h3><h3>Total da loja</h3><table><tr><th>Pedidos</th><th>Vendido</th><th>Recebido</th><th>Pendente</th></tr><tr><td>{{summary.count}}</td><td>R$ {{summary.total}}</td><td>R$ {{summary.received}}</td><td>R$ {{summary.remaining}}</td></tr></table><h3>Por vendedor</h3><table><tr><th>Vendedor</th><th>Pedidos</th><th>Vendido</th><th>Recebido</th><th>Pendente</th></tr>{% for name,t in sellers %}<tr><td>{{name}}</td><td>{{t.count}}</td><td>R$ {{t.total}}</td><td>R$ {{t.received}}</td><td>R$ {{t.remaining}}</td></tr>{% endfor %}</table>''',store=store,label={'day':'Dia','week':'Semana','month':'Mês'}[period],start=start,today=today,summary=totals(orders),sellers=sellers)
