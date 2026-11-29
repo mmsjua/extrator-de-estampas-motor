@@ -48,7 +48,41 @@ def protect():
  if request.method=='POST' and request.form.get('csrf')!=session['csrf']:abort(403)
  if request.endpoint not in ('setup','login','health') and not me():return redirect('/login')
 def page(title,body,**ctx):
- html='''<!doctype html><html lang="pt-br"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{title}}</title><style>body{font:15px Arial;margin:0;background:#f2f5fa;color:#20314b}header{background:#203e68;color:white;padding:18px}nav{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}nav a{color:white;margin-right:6px;display:inline-block;padding:6px 3px}nav a[href='/stores']{background:#fff;color:#203e68;border-radius:6px;padding:7px 12px;font-weight:bold}main{max-width:900px;margin:20px auto;background:white;padding:22px;border-radius:10px}input,textarea,select{padding:10px;border:1px solid #aab9c9;border-radius:5px;max-width:100%;box-sizing:border-box}label{display:block;margin:10px 0}button{padding:10px 20px;background:#145bb2;color:white;border:0;border-radius:5px;cursor:pointer}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px} .art{height:340px;border:2px dashed #9caac0;display:flex;justify-content:center;align-items:center;overflow:hidden}.art img{max-width:100%;max-height:100%;object-fit:contain}table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px solid #ddd;text-align:left}@media(max-width:650px){.grid{grid-template-columns:1fr}}@media print{header,.no-print{display:none}main{margin:0;padding:0;max-width:none;border:0}h2{margin:2mm 0;font-size:16px}p{margin:2mm 0;font-size:11px}.art{height:105mm;break-inside:avoid} .art img{max-width:100%;max-height:100%;object-fit:contain}@page{size:A4 portrait;margin:9mm}}</style><header><b>Sistema OS — Lojas e Fábrica</b>{% if me %}<nav><a href="/">Pedidos</a><a href="/new">Nova OS</a><a href="/search">Pesquisar</a><a href="/finance">Balanço</a><a href="/reports">Relatórios</a><a href="/stores">Outras Lojas</a>{% if me.role=='admin' %}<a href="/admin">Administração</a>{% endif %}<a href="/logout">Sair</a></nav>{% endif %}</header><main><h2>{{title}}</h2>'''+body+'</main></html>'
+ html='''<!doctype html><html lang="pt-br"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{title}}</title><style>body{font:15px Arial;margin:0;background:#f2f5fa;color:#20314b}header{background:#203e68;color:white;padding:18px}nav{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}nav a{color:white;margin-right:6px;display:inline-block;padding:6px 3px}nav a[href='/stores']{background:#fff;color:#203e68;border-radius:6px;padding:7px 12px;font-weight:bold}main{max-width:900px;margin:20px auto;background:white;padding:22px;border-radius:10px}input,textarea,select{padding:10px;border:1px solid #aab9c9;border-radius:5px;max-width:100%;box-sizing:border-box}label{display:block;margin:10px 0}button{padding:10px 20px;background:#145bb2;color:white;border:0;border-radius:5px;cursor:pointer}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px} .art{height:340px;border:2px dashed #9caac0;display:flex;justify-content:center;align-items:center;overflow:hidden}.art img{max-width:100%;max-height:100%;object-fit:contain}table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px solid #ddd;text-align:left}@media(max-width:650px){.grid{grid-template-columns:1fr}}@media print{header,.no-print{display:none}main{margin:0;padding:0;max-width:none;border:0}h2{margin:2mm 0;font-size:16px}p{margin:2mm 0;font-size:11px}.art{height:105mm;break-inside:avoid} .art img{max-width:100%;max-height:100%;object-fit:contain}@page{size:A4 portrait;margin:9mm}}/* Visual renovado: somente telas, sem alterar OS impressa */
+@media screen {
+:root{font-synthesis:none}
+*{box-sizing:border-box}
+body{font-family:Inter,system-ui,-apple-system,"Segoe UI",Arial,sans-serif;background:#f3f6fb;color:#1c2b41;line-height:1.55}
+header{background:linear-gradient(110deg,#102b50,#174c7a);padding:20px max(22px,calc((100vw - 1080px)/2));box-shadow:0 8px 22px #12345a20}
+header>b{display:block;font-size:20px;letter-spacing:-.4px;font-weight:750}
+nav{display:flex;flex-wrap:wrap;gap:7px;margin-top:15px}
+nav a{color:#e6efff;text-decoration:none;margin:0;padding:9px 13px;border-radius:9px;font-size:13px;font-weight:600;transition:background .15s}
+nav a:hover,nav a:focus-visible{background:#ffffff23;color:white}
+nav a[href='/stores']{background:#e9f4ff;color:#124d84;padding:9px 14px;box-shadow:0 2px 7px #0000001a}
+nav a[href='/stores']:hover{background:white}
+main{max-width:1060px;margin:26px auto 55px;padding:30px 34px;border:1px solid #e6edf5;border-radius:18px;box-shadow:0 12px 36px #213c6010;background:white}
+main>h2:first-child{font-size:25px;letter-spacing:-.6px;margin:0 0 22px;font-weight:750;color:#183455}
+h3{color:#183455;font-size:17px;margin:25px 0 12px}
+a{color:#1665ac}
+input,select,textarea{background:#fff;border:1px solid #cbd7e6;border-radius:9px;padding:11px 12px;font:inherit;transition:border-color .15s,box-shadow .15s}
+input:focus,select:focus,textarea:focus{outline:none;border-color:#357fd0;box-shadow:0 0 0 3px #3a83d21c}
+label{font-size:13px;font-weight:650;color:#38506d}
+label input,label select,label textarea{display:block;width:100%;margin-top:6px;font-weight:400;color:#1b2b40}
+button{border:0;border-radius:9px;background:#1767b5;padding:11px 19px;font-weight:700;box-shadow:0 3px 8px #1767b526;transition:transform .15s,background .15s}
+button:hover{background:#0d528f;transform:translateY(-1px)}
+button:focus-visible{outline:3px solid #92c7ff}
+table{width:100%;border:1px solid #e5ebf3;border-collapse:separate;border-spacing:0;border-radius:12px;overflow:hidden;font-size:14px}
+th{background:#edf4fb;color:#36516d;font-size:12px;text-transform:uppercase;letter-spacing:.4px}
+td,th{padding:13px 15px;border-bottom:1px solid #e7edf5}
+tr:last-child td{border-bottom:0}
+tr:nth-child(even) td{background:#fafcff}
+tr:hover td{background:#f0f7ff}
+fieldset{border-color:#dbe5f0!important;border-radius:12px!important;padding:14px!important}
+.art{background:#f7faff;border:2px dashed #b6cce3;border-radius:12px;height:340px}
+.os-sheet{box-shadow:0 0 0 1px #edf1f5;border-radius:7px;padding:14px}
+@media(max-width:700px){header{padding:18px 15px}header>b{font-size:18px}nav{gap:4px}nav a{font-size:12px;padding:9px 10px}main{margin:12px 9px 35px;padding:19px 14px;border-radius:13px}main>h2:first-child{font-size:21px}.grid{grid-template-columns:1fr}td,th{padding:10px 8px;font-size:12px}table{display:block;overflow-x:auto;white-space:nowrap}.os-sheet{overflow-x:auto}}
+}
+</style><header><b>Sistema OS — Lojas e Fábrica</b>{% if me %}<nav><a href="/">Pedidos</a><a href="/new">Nova OS</a><a href="/search">Pesquisar</a><a href="/finance">Balanço</a><a href="/reports">Relatórios</a><a href="/stores">Outras Lojas</a>{% if me.role=='admin' %}<a href="/admin">Administração</a>{% endif %}<a href="/logout">Sair</a></nav>{% endif %}</header><main><h2>{{title}}</h2>'''+body+'</main></html>'
  return render_template_string(html,title=title,me=me(),csrf=session['csrf'],**ctx)
 @app.route('/health')
 def health():return {'ok':True}
