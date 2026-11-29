@@ -119,7 +119,7 @@ nav a[href='/stores']{background:#a6ed50;color:#14200f}
 main{background:#1b241d;color:#e9f3e7;border-color:#354735;box-shadow:0 16px 48px #0005}
 main>h2:first-child,h3,label{color:#dcefd5}
 a{color:#b4f26c}
-input,select,textarea{background:#111a13;color:#f0f8ed;border-color:#4a6049}
+input,select,textarea{background:#111a13;color:#a6ed50!important;-webkit-text-fill-color:#a6ed50;border-color:#4a6049}
 input:focus,select:focus,textarea:focus{border-color:#a6ed50;box-shadow:0 0 0 3px #a6ed5030}
 button{background:#a6ed50;color:#14200f;box-shadow:none}
 button:hover{background:#c2fa7d;color:#14200f}
@@ -150,6 +150,7 @@ def login():
  if request.method=='POST':
   u=User.query.filter_by(name=request.form.get('name')).first()
   if u and check_password_hash(u.password,request.form.get('password','')):session.clear();session['uid']=u.id;return redirect('/')
+  app.logger.warning('Login recusado: usuário não encontrado ou senha incorreta')
  return page('Login — OS DSTAK','''<section class="login-panel" style="max-width:440px;margin:0 auto;padding:14px 0 22px"><p style="color:#58718c;margin-top:0">Entre com seu usuário e senha para acessar as ordens de serviço.</p><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><label>Usuário<input name="name" autocomplete="username" placeholder="Digite seu usuário" required autofocus></label><label>Senha<input type="password" name="password" autocomplete="current-password" placeholder="Digite sua senha" required></label><button type="submit" style="width:100%;margin-top:12px">Entrar no sistema</button></form><p><a href="/forgot-password">Esqueci minha senha</a></p><p style="font-size:13px;color:#61748a;margin-top:22px">Ainda não tem acesso? Solicite ao administrador o cadastro do seu usuário e senha. O cadastro fica em <b>Administração → Login de filial</b>.</p></section>''')
 @app.route('/forgot-password',methods=['GET','POST'])
 def forgot_password():
