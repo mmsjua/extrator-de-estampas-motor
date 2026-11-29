@@ -24,6 +24,15 @@ class Order(db.Model):
  id=db.Column(db.Integer,primary_key=True);store_id=db.Column(db.Integer);attendant=db.Column(db.String(100));client=db.Column(db.String(100));phone=db.Column(db.String(30));created=db.Column(db.DateTime,default=datetime.utcnow);delivery=db.Column(db.String(20));product=db.Column(db.String(40));collar=db.Column(db.String(40));sleeve=db.Column(db.String(30));sizes=db.Column(db.Text);notes=db.Column(db.Text);art=db.Column(db.Text);total=db.Column(db.Numeric(12,2));method=db.Column(db.String(30))
 class Payment(db.Model):
  id=db.Column(db.Integer,primary_key=True);order_id=db.Column(db.Integer);amount=db.Column(db.Numeric(12,2));created=db.Column(db.DateTime,default=datetime.utcnow)
+class RecoveryEmail(db.Model):
+ id=db.Column(db.Integer,primary_key=True)
+ user_id=db.Column(db.Integer,unique=True,nullable=False)
+ email=db.Column(db.String(255),unique=True,nullable=False)
+class RecoveryToken(db.Model):
+ id=db.Column(db.Integer,primary_key=True)
+ user_id=db.Column(db.Integer,nullable=False)
+ digest=db.Column(db.String(64),unique=True,nullable=False)
+ expires=db.Column(db.DateTime,nullable=False)
 with app.app_context():db.create_all()
 def me():return db.session.get(User,session.get('uid')) if session.get('uid') else None
 def allowed_store(store_id):
@@ -46,7 +55,7 @@ def protect():
  import secrets
  if 'csrf' not in session:session['csrf']=secrets.token_hex(20)
  if request.method=='POST' and request.form.get('csrf')!=session['csrf']:abort(403)
- if request.endpoint not in ('setup','login','health') and not me():return redirect('/login')
+ if request.endpoint not in ('setup','login','health','forgot_password','reset_password') and not me():return redirect('/login')
 def page(title,body,**ctx):
  html='''<!doctype html><html lang="pt-br"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{title}}</title><style>body{font:15px Arial;margin:0;background:#f2f5fa;color:#20314b}header{background:#203e68;color:white;padding:18px}nav{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}nav a{color:white;margin-right:6px;display:inline-block;padding:6px 3px}nav a[href='/stores']{background:#fff;color:#203e68;border-radius:6px;padding:7px 12px;font-weight:bold}main{max-width:900px;margin:20px auto;background:white;padding:22px;border-radius:10px}input,textarea,select{padding:10px;border:1px solid #aab9c9;border-radius:5px;max-width:100%;box-sizing:border-box}label{display:block;margin:10px 0}button{padding:10px 20px;background:#145bb2;color:white;border:0;border-radius:5px;cursor:pointer}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px} .art{height:340px;border:2px dashed #9caac0;display:flex;justify-content:center;align-items:center;overflow:hidden}.art img{max-width:100%;max-height:100%;object-fit:contain}table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px solid #ddd;text-align:left}@media(max-width:650px){.grid{grid-template-columns:1fr}}@media print{header,.no-print{display:none}main{margin:0;padding:0;max-width:none;border:0}h2{margin:2mm 0;font-size:16px}p{margin:2mm 0;font-size:11px}.art{height:105mm;break-inside:avoid} .art img{max-width:100%;max-height:100%;object-fit:contain}@page{size:A4 portrait;margin:9mm}}/* Visual renovado: somente telas, sem alterar OS impressa */
 @media screen {
@@ -99,7 +108,32 @@ a:focus-visible{outline:3px solid #7ebeff;outline-offset:3px}
 @media(max-width:700px){main{box-shadow:0 8px 25px #183b6210}nav{gap:6px}nav a{border:1px solid #ffffff20}button{min-height:43px}}
 @media(prefers-reduced-motion:reduce){button,input,select,textarea,nav a{transition:none!important}}
 }
-</style><header><b>Sistema OS — Lojas e Fábrica</b>{% if me %}<nav><a href="/">Pedidos</a><a href="/new">Nova OS</a><a href="/search">Pesquisar</a><a href="/finance">Balanço</a><a href="/reports">Relatórios</a><a href="/stores">Outras Lojas</a>{% if me.role=='admin' %}<a href="/admin">Administração</a>{% endif %}<a href="/logout">Sair</a></nav>{% endif %}</header><main><h2>{{title}}</h2>'''+body+'</main></html>'
+
+/* OS DSTAK: identidade escura verde-lima apenas nas telas */
+@media screen {
+body{background:#101611;color:#e9f3e7}
+header{background:linear-gradient(125deg,#101810,#1c2a1d);border-bottom:1px solid #405d32}
+header>b{color:#a6ed50}
+nav a{color:#e1efda}
+nav a[href='/stores']{background:#a6ed50;color:#14200f}
+main{background:#1b241d;color:#e9f3e7;border-color:#354735;box-shadow:0 16px 48px #0005}
+main>h2:first-child,h3,label{color:#dcefd5}
+a{color:#b4f26c}
+input,select,textarea{background:#111a13;color:#f0f8ed;border-color:#4a6049}
+input:focus,select:focus,textarea:focus{border-color:#a6ed50;box-shadow:0 0 0 3px #a6ed5030}
+button{background:#a6ed50;color:#14200f;box-shadow:none}
+button:hover{background:#c2fa7d;color:#14200f}
+th{background:#263626;color:#d9f5c4}
+table{border-color:#3e513c}
+td,th{border-bottom-color:#3e513c}
+tr:nth-child(even) td{background:#222f23}
+tr:hover td{background:#314332}
+.art{background:#152017;border-color:#648b4a}
+.os-sheet{background:white;color:#273849}
+.os-sheet .os-bar{background:#8198a4;color:white}
+.os-sheet .os-field,.os-sheet .os-choices,.os-sheet .os-sizes,.os-sheet .os-notes{color:#273849}
+}
+</style><header><b>OS DSTAK</b>{% if me %}<nav><a href="/">Pedidos</a><a href="/new">Nova OS</a><a href="/search">Pesquisar</a><a href="/finance">Balanço</a><a href="/reports">Relatórios</a><a href="/stores">Outras Lojas</a>{% if me.role=='admin' %}<a href="/admin">Administração</a>{% endif %}<a href="/logout">Sair</a></nav>{% endif %}</header><main><h2>{{title}}</h2>'''+body+'</main></html>'
  return render_template_string(html,title=title,me=me(),csrf=session['csrf'],**ctx)
 @app.route('/health')
 def health():return {'ok':True}
@@ -107,16 +141,65 @@ def health():return {'ok':True}
 def setup():
  if User.query.first():abort(404)
  if request.method=='POST':
-  if len(request.form.get('password',''))<10:return 'Senha mínima de 10 caracteres',400
+  if len(request.form.get('password',''))<3:return 'Senha mínima de 3 caracteres',400
   s=Store(name=request.form['store']);db.session.add(s);db.session.flush();db.session.add(User(name=request.form['name'],password=generate_password_hash(request.form['password']),store_id=s.id,role='admin'));db.session.commit();return redirect('/login')
- return page('Configurar primeira loja','''<form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><label>Loja<input name="store" required></label><label>Usuário administrador<input name="name" required></label><label>Senha (mínimo 10 caracteres)<input name="password" type="password" minlength="10" required></label><button>Criar</button></form>''')
+ return page('Configurar primeira loja','''<form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><label>Loja<input name="store" required></label><label>Usuário administrador<input name="name" required></label><label>Senha (mínimo 3 caracteres)<input name="password" type="password" minlength="3" required></label><button>Criar</button></form>''')
 @app.route('/login',methods=['GET','POST'])
 def login():
  if not User.query.first():return redirect('/setup')
  if request.method=='POST':
   u=User.query.filter_by(name=request.form.get('name')).first()
   if u and check_password_hash(u.password,request.form.get('password','')):session.clear();session['uid']=u.id;return redirect('/')
- return page('Login — OS DSTAK','''<section class="login-panel" style="max-width:440px;margin:0 auto;padding:14px 0 22px"><p style="color:#58718c;margin-top:0">Acesse seus pedidos com seu usuário e senha.</p><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><label>Usuário<input name="name" autocomplete="username" placeholder="Digite seu usuário" required autofocus></label><label>Senha<input type="password" name="password" autocomplete="current-password" placeholder="Digite sua senha" required></label><button type="submit" style="width:100%;margin-top:12px">Entrar no sistema</button></form><p style="font-size:13px;color:#61748a;margin-top:22px">Ainda não tem acesso? Solicite ao administrador o cadastro do seu usuário e senha. O cadastro fica em <b>Administração → Login de filial</b>.</p></section>''')
+ return page('Login — OS DSTAK','''<section class="login-panel" style="max-width:440px;margin:0 auto;padding:14px 0 22px"><p style="color:#58718c;margin-top:0">Entre com seu usuário e senha para acessar as ordens de serviço.</p><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><label>Usuário<input name="name" autocomplete="username" placeholder="Digite seu usuário" required autofocus></label><label>Senha<input type="password" name="password" autocomplete="current-password" placeholder="Digite sua senha" required></label><button type="submit" style="width:100%;margin-top:12px">Entrar no sistema</button></form><p><a href="/forgot-password">Esqueci minha senha</a></p><p style="font-size:13px;color:#61748a;margin-top:22px">Ainda não tem acesso? Solicite ao administrador o cadastro do seu usuário e senha. O cadastro fica em <b>Administração → Login de filial</b>.</p></section>''')
+@app.route('/forgot-password',methods=['GET','POST'])
+def forgot_password():
+ import secrets,hashlib,smtplib
+ from email.message import EmailMessage
+ from datetime import timedelta
+ notice=''
+ if request.method=='POST':
+  address=request.form.get('email','').strip().lower()
+  entry=RecoveryEmail.query.filter_by(email=address).first()
+  if entry and all(os.environ.get(k) for k in ('SMTP_HOST','SMTP_FROM')):
+   raw=secrets.token_urlsafe(32)
+   token=RecoveryToken(user_id=entry.user_id,digest=hashlib.sha256(raw.encode()).hexdigest(),expires=datetime.utcnow()+timedelta(minutes=30))
+   RecoveryToken.query.filter_by(user_id=entry.user_id).delete()
+   db.session.add(token);db.session.commit()
+   msg=EmailMessage()
+   msg['Subject']='OS DSTAK - Recuperação de senha'
+   msg['From']=os.environ['SMTP_FROM']
+   msg['To']=entry.email
+   msg.set_content('Para redefinir sua senha, acesse este link (válido por 30 minutos):\\n'+request.url_root.rstrip('/')+'/reset-password/'+raw)
+   try:
+    host=os.environ['SMTP_HOST'];port=int(os.environ.get('SMTP_PORT','587'))
+    if port==465:
+     with smtplib.SMTP_SSL(host,port,timeout=10) as smtp:
+      if os.environ.get('SMTP_USER'):smtp.login(os.environ['SMTP_USER'],os.environ.get('SMTP_PASSWORD',''))
+      smtp.send_message(msg)
+    else:
+     with smtplib.SMTP(host,port,timeout=10) as smtp:
+      smtp.starttls()
+      if os.environ.get('SMTP_USER'):smtp.login(os.environ['SMTP_USER'],os.environ.get('SMTP_PASSWORD',''))
+      smtp.send_message(msg)
+   except Exception:
+    app.logger.exception('Falha no envio de recuperação de senha')
+  notice='Se o e-mail estiver cadastrado e o envio estiver configurado, você receberá um link de recuperação.'
+ return page('Recuperar senha','''<section style="max-width:460px"><p>{{notice}}</p><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><label>E-mail cadastrado<input type="email" name="email" required autocomplete="email"></label><button>Enviar link de recuperação</button></form><p><a href="/login">Voltar ao login</a></p></section>''',notice=notice)
+@app.route('/reset-password/<token>',methods=['GET','POST'])
+def reset_password(token):
+ import hashlib
+ record=RecoveryToken.query.filter_by(digest=hashlib.sha256(token.encode()).hexdigest()).first()
+ if not record or record.expires<datetime.utcnow():return 'Link inválido ou expirado.',400
+ if request.method=='POST':
+  password=request.form.get('password','')
+  if len(password)<3:return 'Senha mínima de 3 caracteres.',400
+  u=db.session.get(User,record.user_id)
+  if not u:return 'Usuário não encontrado.',400
+  u.password=generate_password_hash(password)
+  RecoveryToken.query.filter_by(user_id=u.id).delete()
+  db.session.commit()
+  return redirect('/login')
+ return page('Nova senha','''<form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><label>Nova senha<input type="password" name="password" minlength="3" required autocomplete="new-password"></label><button>Salvar nova senha</button></form>''')
 @app.route('/logout')
 def logout():session.clear();return redirect('/login')
 @app.route('/')
@@ -204,6 +287,17 @@ def admin():
  if me().role!='admin':abort(403)
  if request.method=='POST':
   f=request.form
+  if f.get('kind')=='recovery_email':
+   user=db.session.get(User,int(f.get('user_id','0')))
+   if not user:abort(404)
+   email=f.get('email','').strip().lower()
+   entry=RecoveryEmail.query.filter_by(user_id=user.id).first()
+   if entry:
+    if email:entry.email=email
+    else:db.session.delete(entry)
+   elif email:db.session.add(RecoveryEmail(user_id=user.id,email=email))
+   db.session.commit()
+   return redirect('/admin')
   if f.get('kind')=='store':db.session.add(Store(name=f['name']))
   elif f.get('kind')=='permission':
    uid=int(f['user']);sid=int(f['store'])
@@ -213,13 +307,14 @@ def admin():
    if f.get('allow')=='yes' and block:db.session.delete(block)
    elif f.get('allow')=='no' and not block:db.session.add(UserStoreBlock(user_id=uid,store_id=sid))
   elif f.get('kind')=='user':
-   if len(f.get('password',''))<10:abort(400)
+   if len(f.get('password',''))<3:abort(400)
    db.session.add(User(name=f['name'],password=generate_password_hash(f['password']),store_id=int(f['store'])))
   elif f.get('kind')=='logo':
    s=db.get_or_404(Store,int(f['store']))
    if f.get('logo','').startswith('data:image/') and len(f['logo'])<2000000:s.logo=f['logo']
   db.session.commit();return redirect('/admin')
- return page('Administração','''<h3>Cadastrar loja</h3><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="store"><input name="name" placeholder="Nome da loja"><button>Cadastrar</button></form><h3>Login de filial</h3><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="user"><input name="name" placeholder="Login"><input name="password" type="password" placeholder="Senha 10+ caracteres"><select name="store">{% for s in stores %}<option value="{{s.id}}">{{s.name}}</option>{% endfor %}</select><button>Criar</button></form><h3>Permissões de acesso às lojas</h3><p>Todos os usuários têm acesso por padrão. O Master pode restringir cada loja.</p><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="permission"><select name="user">{% for u in users if u.role!='admin' %}<option value="{{u.id}}">{{u.name}}</option>{% endfor %}</select><select name="store">{% for s in stores %}<option value="{{s.id}}">{{s.name}}</option>{% endfor %}</select><select name="allow"><option value="no">Bloquear acesso</option><option value="yes">Liberar acesso</option></select><button>Aplicar</button></form><h3>Bloqueios atuais</h3>{% for b in blocks %}<p>{{user_names.get(b.user_id,'Usuário')}} — {{store_names.get(b.store_id,'Loja')}} (bloqueado)</p>{% endfor %}<h3>Logomarca</h3><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="logo"><select name="store">{% for s in stores %}<option value="{{s.id}}">{{s.name}}</option>{% endfor %}</select><input type="file" id="file" accept="image/*"><input type="hidden" id="logo" name="logo"><button>Salvar</button></form><script>document.getElementById('file').onchange=e=>{let r=new FileReader;r.onload=()=>document.getElementById('logo').value=r.result;r.readAsDataURL(e.target.files[0])}</script>''',stores=Store.query.all(),users=User.query.all(),blocks=UserStoreBlock.query.all(),user_names={u.id:u.name for u in User.query.all()},store_names={x.id:x.name for x in Store.query.all()})
+ recovery_users=[(u.id,u.name,(RecoveryEmail.query.filter_by(user_id=u.id).first().email if RecoveryEmail.query.filter_by(user_id=u.id).first() else '')) for u in User.query.order_by(User.name).all()]
+ return page('Administração','''<h3>E-mails para recuperação de senha</h3><p>O envio utiliza SMTP_HOST, SMTP_PORT, SMTP_FROM, SMTP_USER e SMTP_PASSWORD configurados no servidor.</p>{% for uid,name,email in recovery_users %}<form method="post" class="grid" style="align-items:end"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="recovery_email"><input type="hidden" name="user_id" value="{{uid}}"><label>{{name}}<input type="email" name="email" value="{{email}}" placeholder="E-mail de recuperação"></label><button>Salvar e-mail</button></form>{% endfor %}<hr><div class="grid no-print" style="margin-bottom:20px"><a href="/stores" style="padding:16px;border:1px solid #648b4a;border-radius:12px">🏬 Lojas e acessos</a><a href="/reports?period=day&store=all" style="padding:16px;border:1px solid #648b4a;border-radius:12px">📊 Relatórios de todas as lojas</a></div><h3>Cadastrar loja</h3><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="store"><input name="name" placeholder="Nome da loja"><button>Cadastrar</button></form><h3>Login de filial</h3><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="user"><input name="name" placeholder="Login"><input name="password" type="password" minlength="3" placeholder="Senha 3+ caracteres" required><select name="store">{% for s in stores %}<option value="{{s.id}}">{{s.name}}</option>{% endfor %}</select><button>Criar</button></form><h3>Permissões de acesso às lojas</h3><p>Todos os usuários têm acesso por padrão. O Master pode restringir cada loja.</p><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="permission"><select name="user">{% for u in users if u.role!='admin' %}<option value="{{u.id}}">{{u.name}}</option>{% endfor %}</select><select name="store">{% for s in stores %}<option value="{{s.id}}">{{s.name}}</option>{% endfor %}</select><select name="allow"><option value="no">Bloquear acesso</option><option value="yes">Liberar acesso</option></select><button>Aplicar</button></form><h3>Bloqueios atuais</h3>{% for b in blocks %}<p>{{user_names.get(b.user_id,'Usuário')}} — {{store_names.get(b.store_id,'Loja')}} (bloqueado)</p>{% endfor %}<h3>Logomarca</h3><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="logo"><select name="store">{% for s in stores %}<option value="{{s.id}}">{{s.name}}</option>{% endfor %}</select><input type="file" id="file" accept="image/*"><input type="hidden" id="logo" name="logo"><button>Salvar</button></form><script>document.getElementById('file').onchange=e=>{let r=new FileReader;r.onload=()=>document.getElementById('logo').value=r.result;r.readAsDataURL(e.target.files[0])}</script>''',stores=Store.query.all(),users=User.query.all(),blocks=UserStoreBlock.query.all(),user_names={u.id:u.name for u in User.query.all()},store_names={x.id:x.name for x in Store.query.all()},recovery_users=recovery_users)
 
 @app.route('/stores',methods=['GET','POST'])
 def stores_panel():
@@ -234,8 +329,8 @@ def stores_panel():
 @app.route('/reports')
 def reports():
  from datetime import timedelta
- sid=selected_store()
- if sid is None:abort(403)
+ from sqlalchemy import func
+ u=me()
  period=request.args.get('period','day')
  if period not in ('day','week','month'):abort(400)
  today=datetime.now().date()
@@ -243,13 +338,26 @@ def reports():
  elif period=='week':start=today-timedelta(days=today.weekday())
  else:start=today.replace(day=1)
  end=today+timedelta(days=1)
- orders=Order.query.filter(Order.store_id==sid,Order.created>=datetime.combine(start,datetime.min.time()),Order.created<datetime.combine(end,datetime.min.time())).all()
+ available=[s for s in Store.query.order_by(Store.name).all() if allowed_store(s.id)]
+ selected=request.args.get('store','current')
+ if selected=='all':
+  if u.role!='admin':abort(403)
+  chosen=available
+ elif selected=='current':
+  chosen=[s for s in available if s.id==selected_store()]
+ else:
+  try:sid=int(selected)
+  except ValueError:abort(400)
+  if not allowed_store(sid):abort(403)
+  chosen=[s for s in available if s.id==sid]
+ ids=[s.id for s in chosen]
+ orders=(Order.query.filter(Order.store_id.in_(ids),Order.created>=datetime.combine(start,datetime.min.time()),Order.created<datetime.combine(end,datetime.min.time())).all() if ids else [])
  def totals(items):
   total=sum((o.total or Decimal(0) for o in items),Decimal(0))
   received=sum((paid(o) for o in items),Decimal(0))
   return {'count':len(items),'total':total,'received':received,'remaining':total-received}
+ by_store=[(s.name,totals([o for o in orders if o.store_id==s.id])) for s in chosen]
  by_seller={}
- for o in orders:by_seller.setdefault(o.attendant or 'Não informado',[]).append(o)
- sellers=[(name,totals(items)) for name,items in sorted(by_seller.items())]
- store=db.session.get(Store,sid)
- return page('Relatórios','''<div class="no-print"><p><a href="/reports?period=day">Relatório do Dia</a> | <a href="/reports?period=week">Relatório da Semana</a> | <a href="/reports?period=month">Relatório do Mês</a></p><button onclick="window.print()">Imprimir / Salvar PDF</button></div><h3>{{store.name}} — {{label}} ({{start.strftime('%d/%m/%Y')}} a {{today.strftime('%d/%m/%Y')}})</h3><h3>Total da loja</h3><table><tr><th>Pedidos</th><th>Vendido</th><th>Recebido</th><th>Pendente</th></tr><tr><td>{{summary.count}}</td><td>R$ {{summary.total}}</td><td>R$ {{summary.received}}</td><td>R$ {{summary.remaining}}</td></tr></table><h3>Por vendedor</h3><table><tr><th>Vendedor</th><th>Pedidos</th><th>Vendido</th><th>Recebido</th><th>Pendente</th></tr>{% for name,t in sellers %}<tr><td>{{name}}</td><td>{{t.count}}</td><td>R$ {{t.total}}</td><td>R$ {{t.received}}</td><td>R$ {{t.remaining}}</td></tr>{% endfor %}</table>''',store=store,label={'day':'Dia','week':'Semana','month':'Mês'}[period],start=start,today=today,summary=totals(orders),sellers=sellers)
+ for o in orders:by_seller.setdefault((o.store_id,o.attendant or 'Não informado'),[]).append(o)
+ sellers=[(next((s.name for s in chosen if s.id==sid),'Loja'),name,totals(items)) for (sid,name),items in sorted(by_seller.items())]
+ return page('Relatórios por loja','''<div class="no-print"><form method="get" class="grid" style="align-items:end"><label>Período<select name="period"><option value="day" {% if period=='day' %}selected{% endif %}>Hoje</option><option value="week" {% if period=='week' %}selected{% endif %}>Semana</option><option value="month" {% if period=='month' %}selected{% endif %}>Mês</option></select></label><label>Loja<select name="store"><option value="current" {% if selected=='current' %}selected{% endif %}>Loja atual</option>{% if me.role=='admin' %}<option value="all" {% if selected=='all' %}selected{% endif %}>Todas as lojas</option>{% endif %}{% for s in stores %}<option value="{{s.id}}" {% if selected==s.id|string %}selected{% endif %}>{{s.name}}</option>{% endfor %}</select></label><button type="submit">Aplicar filtros</button></form><p><button type="button" onclick="window.print()">Imprimir / Salvar PDF</button></p></div><p><b>{{start.strftime('%d/%m/%Y')}} a {{today.strftime('%d/%m/%Y')}}</b></p><h3>Resumo geral</h3><table><tr><th>Pedidos</th><th>Vendido</th><th>Recebido</th><th>Pendente</th></tr><tr><td>{{summary.count}}</td><td>R$ {{summary.total}}</td><td>R$ {{summary.received}}</td><td>R$ {{summary.remaining}}</td></tr></table><h3>Resultado por loja</h3><table><tr><th>Loja</th><th>Pedidos</th><th>Vendido</th><th>Recebido</th><th>Pendente</th></tr>{% for name,t in by_store %}<tr><td>{{name}}</td><td>{{t.count}}</td><td>R$ {{t.total}}</td><td>R$ {{t.received}}</td><td>R$ {{t.remaining}}</td></tr>{% endfor %}</table><h3>Por atendente</h3><table><tr><th>Loja</th><th>Atendente</th><th>Pedidos</th><th>Vendido</th><th>Recebido</th><th>Pendente</th></tr>{% for store,name,t in sellers %}<tr><td>{{store}}</td><td>{{name}}</td><td>{{t.count}}</td><td>R$ {{t.total}}</td><td>R$ {{t.received}}</td><td>R$ {{t.remaining}}</td></tr>{% endfor %}</table>''',period=period,selected=selected,stores=available,start=start,today=today,summary=totals(orders),by_store=by_store,sellers=sellers)
