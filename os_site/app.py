@@ -99,7 +99,32 @@ a:focus-visible{outline:3px solid #7ebeff;outline-offset:3px}
 @media(max-width:700px){main{box-shadow:0 8px 25px #183b6210}nav{gap:6px}nav a{border:1px solid #ffffff20}button{min-height:43px}}
 @media(prefers-reduced-motion:reduce){button,input,select,textarea,nav a{transition:none!important}}
 }
-</style><header><b>Sistema OS — Lojas e Fábrica</b>{% if me %}<nav><a href="/">Pedidos</a><a href="/new">Nova OS</a><a href="/search">Pesquisar</a><a href="/finance">Balanço</a><a href="/reports">Relatórios</a><a href="/stores">Outras Lojas</a>{% if me.role=='admin' %}<a href="/admin">Administração</a>{% endif %}<a href="/logout">Sair</a></nav>{% endif %}</header><main><h2>{{title}}</h2>'''+body+'</main></html>'
+
+/* OS DSTAK: identidade escura verde-lima apenas nas telas */
+@media screen {
+body{background:#101611;color:#e9f3e7}
+header{background:linear-gradient(125deg,#101810,#1c2a1d);border-bottom:1px solid #405d32}
+header>b{color:#a6ed50}
+nav a{color:#e1efda}
+nav a[href='/stores']{background:#a6ed50;color:#14200f}
+main{background:#1b241d;color:#e9f3e7;border-color:#354735;box-shadow:0 16px 48px #0005}
+main>h2:first-child,h3,label{color:#dcefd5}
+a{color:#b4f26c}
+input,select,textarea{background:#111a13;color:#f0f8ed;border-color:#4a6049}
+input:focus,select:focus,textarea:focus{border-color:#a6ed50;box-shadow:0 0 0 3px #a6ed5030}
+button{background:#a6ed50;color:#14200f;box-shadow:none}
+button:hover{background:#c2fa7d;color:#14200f}
+th{background:#263626;color:#d9f5c4}
+table{border-color:#3e513c}
+td,th{border-bottom-color:#3e513c}
+tr:nth-child(even) td{background:#222f23}
+tr:hover td{background:#314332}
+.art{background:#152017;border-color:#648b4a}
+.os-sheet{background:white;color:#273849}
+.os-sheet .os-bar{background:#8198a4;color:white}
+.os-sheet .os-field,.os-sheet .os-choices,.os-sheet .os-sizes,.os-sheet .os-notes{color:#273849}
+}
+</style><header><b>OS DSTAK</b>{% if me %}<nav><a href="/">Pedidos</a><a href="/new">Nova OS</a><a href="/search">Pesquisar</a><a href="/finance">Balanço</a><a href="/reports">Relatórios</a><a href="/stores">Outras Lojas</a>{% if me.role=='admin' %}<a href="/admin">Administração</a>{% endif %}<a href="/logout">Sair</a></nav>{% endif %}</header><main><h2>{{title}}</h2>'''+body+'</main></html>'
  return render_template_string(html,title=title,me=me(),csrf=session['csrf'],**ctx)
 @app.route('/health')
 def health():return {'ok':True}
@@ -107,16 +132,16 @@ def health():return {'ok':True}
 def setup():
  if User.query.first():abort(404)
  if request.method=='POST':
-  if len(request.form.get('password',''))<10:return 'Senha mínima de 10 caracteres',400
+  if len(request.form.get('password',''))<3:return 'Senha mínima de 3 caracteres',400
   s=Store(name=request.form['store']);db.session.add(s);db.session.flush();db.session.add(User(name=request.form['name'],password=generate_password_hash(request.form['password']),store_id=s.id,role='admin'));db.session.commit();return redirect('/login')
- return page('Configurar primeira loja','''<form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><label>Loja<input name="store" required></label><label>Usuário administrador<input name="name" required></label><label>Senha (mínimo 10 caracteres)<input name="password" type="password" minlength="10" required></label><button>Criar</button></form>''')
+ return page('Configurar primeira loja','''<form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><label>Loja<input name="store" required></label><label>Usuário administrador<input name="name" required></label><label>Senha (mínimo 3 caracteres)<input name="password" type="password" minlength="3" required></label><button>Criar</button></form>''')
 @app.route('/login',methods=['GET','POST'])
 def login():
  if not User.query.first():return redirect('/setup')
  if request.method=='POST':
   u=User.query.filter_by(name=request.form.get('name')).first()
   if u and check_password_hash(u.password,request.form.get('password','')):session.clear();session['uid']=u.id;return redirect('/')
- return page('Login — OS DSTAK','''<section class="login-panel" style="max-width:440px;margin:0 auto;padding:14px 0 22px"><p style="color:#58718c;margin-top:0">Acesse seus pedidos com seu usuário e senha.</p><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><label>Usuário<input name="name" autocomplete="username" placeholder="Digite seu usuário" required autofocus></label><label>Senha<input type="password" name="password" autocomplete="current-password" placeholder="Digite sua senha" required></label><button type="submit" style="width:100%;margin-top:12px">Entrar no sistema</button></form><p style="font-size:13px;color:#61748a;margin-top:22px">Ainda não tem acesso? Solicite ao administrador o cadastro do seu usuário e senha. O cadastro fica em <b>Administração → Login de filial</b>.</p></section>''')
+ return page('Login — OS DSTAK','''<section class="login-panel" style="max-width:440px;margin:0 auto;padding:14px 0 22px"><p style="color:#58718c;margin-top:0">Entre com seu usuário e senha para acessar as ordens de serviço.</p><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><label>Usuário<input name="name" autocomplete="username" placeholder="Digite seu usuário" required autofocus></label><label>Senha<input type="password" name="password" autocomplete="current-password" placeholder="Digite sua senha" required></label><button type="submit" style="width:100%;margin-top:12px">Entrar no sistema</button></form><p style="font-size:13px;color:#61748a;margin-top:22px">Ainda não tem acesso? Solicite ao administrador o cadastro do seu usuário e senha. O cadastro fica em <b>Administração → Login de filial</b>.</p></section>''')
 @app.route('/logout')
 def logout():session.clear();return redirect('/login')
 @app.route('/')
@@ -213,13 +238,13 @@ def admin():
    if f.get('allow')=='yes' and block:db.session.delete(block)
    elif f.get('allow')=='no' and not block:db.session.add(UserStoreBlock(user_id=uid,store_id=sid))
   elif f.get('kind')=='user':
-   if len(f.get('password',''))<10:abort(400)
+   if len(f.get('password',''))<3:abort(400)
    db.session.add(User(name=f['name'],password=generate_password_hash(f['password']),store_id=int(f['store'])))
   elif f.get('kind')=='logo':
    s=db.get_or_404(Store,int(f['store']))
    if f.get('logo','').startswith('data:image/') and len(f['logo'])<2000000:s.logo=f['logo']
   db.session.commit();return redirect('/admin')
- return page('Administração','''<h3>Cadastrar loja</h3><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="store"><input name="name" placeholder="Nome da loja"><button>Cadastrar</button></form><h3>Login de filial</h3><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="user"><input name="name" placeholder="Login"><input name="password" type="password" placeholder="Senha 10+ caracteres"><select name="store">{% for s in stores %}<option value="{{s.id}}">{{s.name}}</option>{% endfor %}</select><button>Criar</button></form><h3>Permissões de acesso às lojas</h3><p>Todos os usuários têm acesso por padrão. O Master pode restringir cada loja.</p><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="permission"><select name="user">{% for u in users if u.role!='admin' %}<option value="{{u.id}}">{{u.name}}</option>{% endfor %}</select><select name="store">{% for s in stores %}<option value="{{s.id}}">{{s.name}}</option>{% endfor %}</select><select name="allow"><option value="no">Bloquear acesso</option><option value="yes">Liberar acesso</option></select><button>Aplicar</button></form><h3>Bloqueios atuais</h3>{% for b in blocks %}<p>{{user_names.get(b.user_id,'Usuário')}} — {{store_names.get(b.store_id,'Loja')}} (bloqueado)</p>{% endfor %}<h3>Logomarca</h3><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="logo"><select name="store">{% for s in stores %}<option value="{{s.id}}">{{s.name}}</option>{% endfor %}</select><input type="file" id="file" accept="image/*"><input type="hidden" id="logo" name="logo"><button>Salvar</button></form><script>document.getElementById('file').onchange=e=>{let r=new FileReader;r.onload=()=>document.getElementById('logo').value=r.result;r.readAsDataURL(e.target.files[0])}</script>''',stores=Store.query.all(),users=User.query.all(),blocks=UserStoreBlock.query.all(),user_names={u.id:u.name for u in User.query.all()},store_names={x.id:x.name for x in Store.query.all()})
+ return page('Administração','''<h3>Cadastrar loja</h3><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="store"><input name="name" placeholder="Nome da loja"><button>Cadastrar</button></form><h3>Login de filial</h3><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="user"><input name="name" placeholder="Login"><input name="password" type="password" placeholder="Senha 3+ caracteres"><select name="store">{% for s in stores %}<option value="{{s.id}}">{{s.name}}</option>{% endfor %}</select><button>Criar</button></form><h3>Permissões de acesso às lojas</h3><p>Todos os usuários têm acesso por padrão. O Master pode restringir cada loja.</p><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="permission"><select name="user">{% for u in users if u.role!='admin' %}<option value="{{u.id}}">{{u.name}}</option>{% endfor %}</select><select name="store">{% for s in stores %}<option value="{{s.id}}">{{s.name}}</option>{% endfor %}</select><select name="allow"><option value="no">Bloquear acesso</option><option value="yes">Liberar acesso</option></select><button>Aplicar</button></form><h3>Bloqueios atuais</h3>{% for b in blocks %}<p>{{user_names.get(b.user_id,'Usuário')}} — {{store_names.get(b.store_id,'Loja')}} (bloqueado)</p>{% endfor %}<h3>Logomarca</h3><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="logo"><select name="store">{% for s in stores %}<option value="{{s.id}}">{{s.name}}</option>{% endfor %}</select><input type="file" id="file" accept="image/*"><input type="hidden" id="logo" name="logo"><button>Salvar</button></form><script>document.getElementById('file').onchange=e=>{let r=new FileReader;r.onload=()=>document.getElementById('logo').value=r.result;r.readAsDataURL(e.target.files[0])}</script>''',stores=Store.query.all(),users=User.query.all(),blocks=UserStoreBlock.query.all(),user_names={u.id:u.name for u in User.query.all()},store_names={x.id:x.name for x in Store.query.all()})
 
 @app.route('/stores',methods=['GET','POST'])
 def stores_panel():
