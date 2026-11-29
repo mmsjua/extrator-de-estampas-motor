@@ -116,7 +116,7 @@ def login():
  if request.method=='POST':
   u=User.query.filter_by(name=request.form.get('name')).first()
   if u and check_password_hash(u.password,request.form.get('password','')):session.clear();session['uid']=u.id;return redirect('/')
- return page('Entrar','''<form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><label>Usuário<input name="name"></label><label>Senha<input type="password" name="password"></label><button>Entrar</button></form>''')
+ return page('Login — OS DSTAK','''<section class="login-panel" style="max-width:440px;margin:0 auto;padding:14px 0 22px"><p style="color:#58718c;margin-top:0">Acesse seus pedidos com seu usuário e senha.</p><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><label>Usuário<input name="name" autocomplete="username" placeholder="Digite seu usuário" required autofocus></label><label>Senha<input type="password" name="password" autocomplete="current-password" placeholder="Digite sua senha" required></label><button type="submit" style="width:100%;margin-top:12px">Entrar no sistema</button></form><p style="font-size:13px;color:#61748a;margin-top:22px">Ainda não tem acesso? Solicite ao administrador o cadastro do seu usuário e senha. O cadastro fica em <b>Administração → Login de filial</b>.</p></section>''')
 @app.route('/logout')
 def logout():session.clear();return redirect('/login')
 @app.route('/')
