@@ -81,7 +81,35 @@ def detail(id):
  o=db.get_or_404(Order,id)
  if not access(o):abort(403)
  s=db.session.get(Store,o.store_id)
- return page('OS %06d'%id,'''{% if s.logo %}<img src="{{s.logo}}" style="max-height:55px">{% endif %}<p><b>Loja:</b> {{s.name}} | <b>Atendente:</b> {{o.attendant}}</p><p><b>Cliente:</b> {{o.client}} | <b>WhatsApp:</b> {{o.phone}} | <b>Entrega:</b> {{o.delivery}}</p><p><b>Produto:</b> {{o.product}} | <b>Gola:</b> {{o.collar}} | <b>Manga:</b> {{o.sleeve}}</p><p><b>Tamanhos:</b> {{o.sizes}}</p><div class="art">{% if o.art %}<img src="{{o.art}}">{% endif %}</div><p>{{o.notes}}</p><p><b>Pagamento:</b> {{pct(o)}}% pago — {{100-pct(o)}}% restante | {{o.method}}</p><div class="no-print"><button onclick="window.print()">Imprimir / PDF</button> <a href="/os/{{o.id}}/edit">Editar</a><p><b>Interno:</b> R$ {{o.total}} total | R$ {{paid(o)}} recebido | R$ {{o.total-paid(o)}} restante</p><form method="post" action="/os/{{o.id}}/pay"><input type="hidden" name="csrf" value="{{csrf}}"><input name="amount" type="number" min=".01" step=".01" placeholder="Novo pagamento"><button>Registrar</button></form></div>''',o=o,s=s,pct=pct,paid=paid)
+ return page('OS %06d'%id,'''<style>
+.os-sheet{font:12px Arial,sans-serif;color:#273849;background:white}
+.os-top{display:flex;justify-content:space-between;align-items:start;border-bottom:5px solid #728a98;padding-bottom:12px}
+.os-top h1{font-size:29px;margin:0;color:#5b707b;letter-spacing:.5px}.os-sub{color:#687b85}.os-number{border:1px solid #cad5da;padding:13px;min-width:130px;text-align:center}
+.os-fields{display:grid;grid-template-columns:1fr 1fr;border:1px solid #cbd6dc;margin-top:9px}
+.os-field{padding:8px;border:1px solid #e2e8eb;min-height:28px}.os-field.wide{grid-column:span 2}
+.os-bar{background:#8198a4;color:white;font-weight:bold;padding:6px 9px;text-transform:uppercase;letter-spacing:.4px}
+.os-main{display:grid;grid-template-columns:2fr 1fr;gap:10px;margin-top:12px}
+.os-art{height:350px;border:1px solid #cbd6dc;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.os-art img{max-width:100%;max-height:100%;object-fit:contain}
+.os-choices{border:1px solid #cbd6dc;padding:10px;min-height:328px;line-height:1.8}
+.os-choices b{color:#526977}.os-choices p{margin:5px 0 11px}
+.os-section{margin-top:12px}.os-sizes{border:1px solid #cbd6dc;padding:12px;min-height:85px;white-space:pre-wrap}
+.os-notes{border:1px solid #cbd6dc;padding:10px;min-height:45px;white-space:pre-wrap}
+.os-logo{max-height:44px;max-width:160px;object-fit:contain}
+@media(max-width:650px){.os-sheet{min-width:550px}.os-main{grid-template-columns:2fr 1fr}}
+@media print{@page{size:A4 portrait;margin:8mm}body{background:white}main{width:auto!important}.os-sheet{font-size:10px}.os-top h1{font-size:24px}.os-art{height:91mm}.os-choices{min-height:87mm}.os-sizes{min-height:19mm}.os-section{margin-top:8px}.os-bar{padding:4px 7px}.os-fields{margin-top:5px}.os-field{padding:5px;min-height:18px}.os-notes{min-height:14mm}.no-print{display:none!important}}
+</style>
+<div class="os-sheet">
+<div class="os-top"><div>{% if s.logo %}<img class="os-logo" src="{{s.logo}}">{% endif %}<h1>ORDEM DE SERVIÇO</h1><div class="os-sub">Confecção e personalização</div></div><div class="os-number"><b>Nº DA OS</b><p>{{'%06d'|format(o.id)}}</p></div></div>
+<div class="os-fields"><div class="os-field wide"><b>Nome do cliente:</b> {{o.client}}</div><div class="os-field"><b>Telefone / WhatsApp:</b> {{o.phone}}</div><div class="os-field"><b>Atendente:</b> {{o.attendant}}</div><div class="os-field"><b>Data do pedido:</b> {{o.created.strftime('%d/%m/%Y') if o.created else ''}}</div><div class="os-field"><b>Data de entrega:</b> {{o.delivery}}</div></div>
+<div class="os-main"><div><div class="os-bar">ARTE</div><div class="os-art">{% if o.art %}<img src="{{o.art}}">{% endif %}</div></div>
+<div><div class="os-bar">INFORMAÇÕES DA CONFECÇÃO</div><div class="os-choices"><b>Tipo de confecção</b><p>{{o.product or '________________'}}</p><b>Gola</b><p>{{o.collar or '________________'}}</p><b>Manga</b><p>{{o.sleeve or '________________'}}</p><b>Bolso / Zíper</b><p>________________</p><b>Detalhes adicionais</b><p>________________</p></div></div></div>
+<div class="os-section"><div class="os-bar">TAMANHOS E QUANTIDADES</div><div class="os-sizes"><b>Infantil:</b> 2　4　6　8　10　12　14　16<br><b>Adulto:</b> P　M　G　GG　EX<br><b>Quantidades:</b> {{o.sizes}}</div></div>
+<div class="os-section"><div class="os-bar">OBSERVAÇÕES</div><div class="os-notes">{{o.notes}}</div></div>
+<div class="os-section"><div class="os-bar">APROVAÇÃO E PAGAMENTO</div><div class="os-fields"><div class="os-field"><b>Aprovação da arte:</b> ( ) Sim ( ) Não</div><div class="os-field"><b>Pagamento:</b> {{pct(o)}}% recebido</div></div></div>
+</div>
+<div class="no-print" style="margin-top:20px"><button onclick="window.print()">Imprimir / PDF</button> <a href="/os/{{o.id}}/edit">Editar</a><p><b>Interno:</b> R$ {{o.total}} total | R$ {{paid(o)}} recebido | R$ {{o.total-paid(o)}} restante</p><form method="post" action="/os/{{o.id}}/pay"><input type="hidden" name="csrf" value="{{csrf}}"><input name="amount" type="number" min=".01" step=".01" placeholder="Novo pagamento"><button>Registrar</button></form></div>''',o=o,s=s,pct=pct,paid=paid)
+
 @app.route('/os/<int:id>/pay',methods=['POST'])
 def pay(id):
  o=db.get_or_404(Order,id)
