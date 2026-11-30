@@ -2,8 +2,9 @@ import base64, json, os, re
 from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 from urllib.parse import urlencode
+from os_export import make_order_pdf,make_order_jpeg
 from decimal import Decimal
-from flask import Flask,request,redirect,session,render_template_string,abort,flash,get_flashed_messages,Response
+from flask import Flask,request,redirect,session,render_template_string,abort,flash,get_flashed_messages,Response,send_file
 from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy.orm import load_only
 from werkzeug.security import generate_password_hash,check_password_hash
@@ -675,15 +676,7 @@ def detail(id):
  if len(phone) in (10,11):phone='55'+phone
  whatsapp_url=None
  if 10<=len(phone)<=15:
-  lines=[f'Olá, {o.client}! Segue o resumo da sua ordem de serviço nº {o.id:06d}.']
-  delivery=delivery_date(o.delivery)
-  if delivery:lines.append('Entrega: '+delivery.strftime('%d/%m/%Y'))
-  for piece in pieces:
-   label=' · '.join(filter(None,(piece['kind'],piece.get('collar'),piece.get('sleeve'),piece.get('product'))))
-   sizes=', '.join(f'{size}: {piece["quantities"][size]}' for size in SIZE_OPTIONS if size in piece['quantities'])
-   lines.append(' — '.join(filter(None,(label,sizes,piece.get('legacy')))))
-  if category_totals:lines.append(f'Total: {sum(category_totals.values())} peças.')
-  whatsapp_url='https://web.whatsapp.com/send?'+urlencode({'phone':phone,'text':'\n'.join(lines)})
+  whatsapp_url='https://web.whatsapp.com/send?'+urlencode({'phone':phone,'text':f'Olá, {o.client}! Segue a sua ordem de serviço nº {o.id:06d}.'})
  art_models=order_art_models(o)
  print_expand=(len(art_models)<=2 and len(pieces)<=4 and len(o.notes or '')<=220
                and (o.notes or '').count('\n')<=3 and not any(piece.get('legacy') for piece in pieces))
@@ -709,7 +702,8 @@ def detail(id):
 .os-piece-sizes{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:16px;margin-top:6px}
 .os-size-pair{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
 .os-size-label{display:inline-grid;place-items:center;width:1.85em;height:1.85em;padding:0 2px;background:var(--accent);border:1px solid #598520;color:#000;font-weight:bold}
-.os-whatsapp{display:inline-block;margin:5px;padding:9px 12px;border:1px solid #66875a;border-radius:6px;font-weight:bold;text-decoration:none}
+.os-share-dialog{width:min(430px,calc(100% - 24px));box-sizing:border-box;padding:20px;border:1px solid #66875a;border-radius:10px;background:#19251b;color:#f1f7ef}
+.os-share-dialog::backdrop{background:#0009}
 .os-piece-total{font-size:15px;float:right;margin-left:8px}
 .os-quantity-summary{margin-top:8px;padding:9px 12px;border:1px solid var(--line);border-left:4px solid var(--accent);background:var(--soft);break-inside:avoid}
 .os-quantity-summary dl{display:flex;gap:8px 20px;flex-wrap:wrap;margin:6px 0 0}
@@ -777,11 +771,76 @@ def detail(id):
 <div class="os-section os-notes-section"><div class="os-bar">OBSERVAÇÕES</div><div class="os-notes">{{o.notes}}</div></div>
 <div class="os-section"><div class="os-bar">APROVAÇÃO E PAGAMENTO</div><div class="os-fields"><div class="os-field"><b>Aprovação da arte:</b> ( ) Sim ( ) Não</div><div class="os-field"><b>Pagamento:</b> {{pct(o)}}% recebido</div></div></div>
 </div>
-<div class="no-print" style="margin-top:20px"><button onclick="window.print()">Imprimir / PDF</button> {% if whatsapp_url %}<a class="os-whatsapp" href="{{whatsapp_url}}" target="_blank" rel="noopener noreferrer">Enviar WhatsApp</a>{% else %}<span>Cadastre um WhatsApp válido para enviar.</span>{% endif %} <a href="/os/{{o.id}}/edit">Editar</a>
+<div class="no-print" style="margin-top:20px"><button onclick="window.print()">Imprimir / PDF</button> <button type="button" onclick="document.getElementById('os-send-dialog').showModal()">Enviar WhatsApp</button>
+<dialog id="os-send-dialog" class="os-share-dialog">
+<form id="os-send-form">
+<h3>Enviar ordem de serviço</h3>
+<label>Destinatário<select name="audience">
+<option value="cliente" {% if not whatsapp_url %}disabled{% endif %}>Cliente · com valores</option>
+<option value="producao">Produção · sem valores</option>
+</select></label>
+{% if not whatsapp_url %}<p>O envio para cliente precisa de um WhatsApp cadastrado no pedido.</p>{% endif %}
+<label>Formato<select name="format"><option value="pdf">PDF</option><option value="jpeg">JPEG</option></select></label>
+<p>O arquivo será baixado. Anexe-o na conversa do WhatsApp Web.</p>
+<button type="submit">Baixar e abrir WhatsApp</button>
+<button type="button" onclick="this.closest('dialog').close()">Cancelar</button>
+</form>
+</dialog>
+<script>
+document.getElementById('os-send-form').addEventListener('submit', event => {
+ event.preventDefault();
+ const fields = new FormData(event.currentTarget);
+ const audience = fields.get('audience');
+ const format = fields.get('format');
+ const customerChat = {{whatsapp_url|tojson}};
+ if (audience === 'cliente' && !customerChat) return;
+ const download = document.createElement('a');
+ download.href = '/os/{{o.id}}/arquivo/' + audience + '/' + format;
+ download.download = '';
+ document.body.append(download);
+ download.click();
+ download.remove();
+ window.open(audience === 'cliente' ? customerChat : 'https://web.whatsapp.com/', '_blank', 'noopener,noreferrer');
+ event.currentTarget.closest('dialog').close();
+});
+</script> <a href="/os/{{o.id}}/edit">Editar</a>
 {% if can_delete %}<form method="post" action="/os/{{o.id}}/excluir" style="display:inline-block;margin-left:10px" onsubmit="return window.confirm('Mover este pedido para a lixeira?')">
 <input type="hidden" name="csrf" value="{{csrf}}">
 <button type="submit" style="background:#702a2a;color:white">Excluir pedido</button>
 </form>{% endif %}<p><b>Interno:</b> R$ {{o.total}} total | R$ {{paid(o)}} recebido | R$ {{o.total-paid(o)}} restante</p><form method="post" action="/os/{{o.id}}/pay"><input type="hidden" name="csrf" value="{{csrf}}"><input name="amount" type="number" min=".01" step=".01" placeholder="Novo pagamento"><button>Registrar</button></form></div>''',o=o,s=s,pct=pct,paid=paid,pieces=pieces,category_totals=category_totals,whatsapp_url=whatsapp_url,can_delete=o.store_id==selected_store(),show_store_logo=bool(s and s.logo and s.logo!=general_logo),size_options=SIZE_OPTIONS,art_models=art_models,print_expand=print_expand,local_order_date=local_order_date,delivery=delivery_date(o.delivery))
+
+@app.route('/os/<int:id>/arquivo/<audience>/<format_name>')
+def download_order_file(id,audience,format_name):
+ if audience not in ('cliente','producao') or format_name not in ('pdf','jpeg'):abort(404)
+ order=order_query().filter_by(id=id).first_or_404()
+ if not access(order):abort(403)
+ store=db.session.get(Store,order.store_id)
+ general_logo,_=general_brand()
+ logos=list(dict.fromkeys(filter(None,(general_logo,store.logo))))
+ delivery=delivery_date(order.delivery)
+ pieces=[]
+ totals={}
+ for piece in order_pieces(order):
+  label=' · '.join(filter(None,(piece['kind'],piece.get('collar'),piece.get('sleeve'),piece.get('product'))))
+  quantities=piece['quantities']
+  sizes='  |  '.join(f'{size}: {quantities[size]}' for size in SIZE_OPTIONS if size in quantities)
+  pieces.append((label,'  |  '.join(filter(None,(sizes,piece.get('legacy'))))))
+  if quantities:totals[piece['kind']]=totals.get(piece['kind'],0)+sum(quantities.values())
+ payment=[]
+ if audience=='cliente':
+  received=paid(order)
+  payment=[('Total',order.total or Decimal(0)),('Recebido',received),('Saldo',(order.total or Decimal(0))-received)]
+ data=dict(title=f'Ordem de serviço {id:06d}',logos=logos,
+           fields=[('Loja',store.name),('Cliente',order.client),('WhatsApp',order.phone),
+                   ('Atendente',order.attendant),('Data do pedido',local_order_date(order.created)),
+                   ('Entrega',delivery.strftime('%d/%m/%Y') if delivery else None)],
+           art=order_art_models(order),pieces=pieces,totals=totals,notes=order.notes,payment=payment)
+ pdf=make_order_pdf(data)
+ output=pdf if format_name=='pdf' else make_order_jpeg(pdf)
+ response=send_file(output,download_name=f'OS-{id:06d}-{audience}.{format_name}',
+                    mimetype='application/pdf' if format_name=='pdf' else 'image/jpeg',as_attachment=True)
+ response.headers['Cache-Control']='private, no-store'
+ return response
 
 @app.route('/os/<int:id>/pay',methods=['POST'])
 def pay(id):
