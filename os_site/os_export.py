@@ -7,7 +7,7 @@ from PIL import Image as RasterImage
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet
-from reportlab.platypus import Image, Paragraph, SimpleDocTemplate, Spacer
+from reportlab.platypus import Image, KeepInFrame, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 
 def image_flowable(data_url, max_width, max_height):
@@ -52,11 +52,18 @@ def make_order_pdf(data):
             paragraph(f'{field}: {value}')
     if data['art']:
         paragraph('Artes e modelos', 'Heading2')
-        for model in data['art']:
-            image = image_flowable(model['image'], document.width, 235)
-            if image:
-                elements.append(image)
-            paragraph(model['name'] or 'Modelo')
+        models = data['art']
+        columns = 1 if len(models) == 1 else 2
+        cell_width = (document.width - 12) / columns
+        cells = []
+        for model in models:
+            image = image_flowable(model['image'], cell_width - 12, 235 if columns == 1 else 185)
+            caption = Paragraph(escape(model['name'] or 'Modelo'), styles['BodyText'])
+            cells.append([image, caption] if image else [caption])
+        rows = [cells[index:index + columns] for index in range(0, len(cells), columns)]
+        gallery = Table(rows, colWidths=[cell_width] * columns)
+        gallery.setStyle(TableStyle([('VALIGN', (0, 0), (-1, -1), 'TOP')]))
+        elements.append(gallery)
     paragraph('Peças e quantidades', 'Heading2')
     for label, sizes in data['pieces']:
         paragraph(label, 'Heading3')
@@ -75,7 +82,8 @@ def make_order_pdf(data):
         for label, amount in data['payment']:
             value = f'{amount:,.2f}'.translate(str.maketrans(',.', '.,'))
             paragraph(f'{label}: R$ {value}')
-    document.build(elements)
+    page_content = KeepInFrame(document.width - 12, document.height - 12, elements, mode='shrink')
+    document.build([page_content])
     output.seek(0)
     return output
 
