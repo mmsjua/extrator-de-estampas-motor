@@ -1,8 +1,10 @@
 import json, os, re
-from datetime import datetime
+from datetime import date, datetime, time, timedelta, timezone
+from zoneinfo import ZoneInfo
 from decimal import Decimal
 from flask import Flask,request,redirect,session,render_template_string,abort
 from flask_sqlalchemy import SQLAlchemy
+from sqlalchemy.orm import load_only
 from werkzeug.security import generate_password_hash,check_password_hash
 app=Flask(__name__)
 app.secret_key=os.environ['SECRET_KEY']
@@ -25,6 +27,9 @@ class Order(db.Model):
 class OrderPieces(db.Model):
  order_id=db.Column(db.Integer,db.ForeignKey('order.id'),primary_key=True)
  pieces=db.Column(db.JSON,nullable=False)
+class OrderCompletion(db.Model):
+ order_id=db.Column(db.Integer,db.ForeignKey('order.id'),primary_key=True)
+ completed_at=db.Column(db.DateTime,nullable=False,default=datetime.utcnow)
 class Payment(db.Model):
  id=db.Column(db.Integer,primary_key=True);order_id=db.Column(db.Integer);amount=db.Column(db.Numeric(12,2));created=db.Column(db.DateTime,default=datetime.utcnow)
 class RecoveryEmail(db.Model):
@@ -228,10 +233,86 @@ def reset_password(token):
  return page('Nova senha','''<form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><label>Nova senha<input type="password" name="password" minlength="3" required autocomplete="new-password"></label><button>Salvar nova senha</button></form>''')
 @app.route('/logout')
 def logout():session.clear();return redirect('/login')
+BUSINESS_TIMEZONE=ZoneInfo('America/Sao_Paulo')
+DUE_STATUSES={'on_time':'No prazo','due_soon':'Entrega próxima','overdue':'Atrasado','unscheduled':'Sem data'}
+
+def local_order_date(value):
+ return value.replace(tzinfo=timezone.utc).astimezone(BUSINESS_TIMEZONE).strftime('%d/%m/%Y') if value else ''
+
+def delivery_date(value):
+ try:return date.fromisoformat(value)
+ except (ValueError,TypeError):return None
+
+def delivery_status(delivery,today):
+ if delivery is None:return 'unscheduled'
+ days=(delivery-today).days
+ if days<0:return 'overdue'
+ if days<=2:return 'due_soon'
+ return 'on_time'
+
+def utc_midnight(day):
+ return datetime.combine(day,time.min,BUSINESS_TIMEZONE).astimezone(timezone.utc).replace(tzinfo=None)
+
 @app.route('/')
 def home():
- orders=visible_orders().order_by(Order.id.desc()).limit(100).all()
- return page('Pedidos','''<p><b>Loja atual: {{store_name}}</b></p><div class="no-print" style="display:flex;flex-wrap:wrap;gap:12px;margin:14px 0"><a href="/stores" style="display:inline-block;background:#145bb2;color:#fff;padding:13px 18px;border-radius:7px;font-weight:bold;text-decoration:none">🏬 Outras Lojas — Ver pedidos de outra loja</a><a href="/new" style="padding:13px 8px">+ Abrir pedido</a></div><table><tr><th>OS</th><th>Cliente</th><th>Pagamento</th></tr>{% for o in orders %}<tr><td><a href="/os/{{o.id}}">{{'%06d'|format(o.id)}}</a></td><td>{{o.client}}</td><td>{{pct(o)}}% pago</td></tr>{% endfor %}</table>''',orders=orders,pct=pct,store_name=(db.session.get(Store,selected_store()).name if selected_store() else 'Sem acesso'))
+ completed=request.args.get('view')=='completed'
+ due_filter=request.args.get('due')
+ today=datetime.now(BUSINESS_TIMEZONE).date()
+ completion_exists=db.session.query(OrderCompletion).filter_by(order_id=Order.id).exists()
+ orders=(visible_orders().filter(completion_exists if completed else ~completion_exists)
+         .options(load_only(Order.id,Order.client,Order.created,Order.delivery,Order.total))
+         .order_by(Order.id.desc()))
+ rows=[]
+ for order in orders:
+  delivery=delivery_date(order.delivery)
+  status=delivery_status(delivery,today)
+  if not completed and due_filter in DUE_STATUSES and status!=due_filter:continue
+  rows.append((order,delivery,status))
+ store=db.session.get(Store,selected_store()) if selected_store() else None
+ return page('Pedidos','''<style>
+.order-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+.order-tabs a,.due-badge{border-radius:6px;padding:6px 10px;display:inline-block;font-weight:bold;text-decoration:none}
+.order-tabs a[aria-current="page"]{outline:2px solid #a6ed50;outline-offset:2px}
+.order-tabs a:not(.due-badge){border:1px solid currentColor}
+.due-badge.on_time{background:#baf277;color:#14200f}
+.due-badge.due_soon{background:#ffe07d;color:#382c06}
+.due-badge.overdue{background:#ffb5b5;color:#4d1010}
+.due-badge.unscheduled{background:#e3e7e1;color:#222}
+.orders-table button{padding:6px 10px;white-space:nowrap}
+</style>
+<p><b>Loja atual:</b> {{store.name if store else 'Sem acesso'}}</p>
+<div class="order-tabs"><a href="/stores">Outras lojas</a><a href="/new">+ Abrir pedido</a></div>
+<nav class="order-tabs" aria-label="Situação dos pedidos">
+<a href="/" {% if not completed %}aria-current="page"{% endif %}>Em aberto</a>
+<a href="/?view=completed" {% if completed %}aria-current="page"{% endif %}>Finalizados</a>
+</nav>
+{% if not completed %}
+<div class="order-tabs" aria-label="Prazo de entrega">
+<a href="/" {% if not due_filter %}aria-current="page"{% endif %}>Todos os prazos</a>
+{% for status,label in statuses.items() %}<a class="due-badge {{status}}" href="/?due={{status}}" {% if due_filter==status %}aria-current="page"{% endif %}>{{label}}</a>{% endfor %}
+</div>
+{% endif %}
+<table class="orders-table">
+<thead><tr><th>OS</th><th>Cliente</th><th>Data do pedido</th><th>Entrega</th>{% if not completed %}<th>Prazo</th>{% endif %}<th>Pagamento</th>{% if not completed %}<th>Ação</th>{% endif %}</tr></thead>
+<tbody>{% for order,delivery,status in rows %}
+<tr><td><a href="/os/{{order.id}}">{{'%06d'|format(order.id)}}</a></td><td>{{order.client}}</td>
+<td>{{local_order_date(order.created)}}</td><td>{{delivery.strftime('%d/%m/%Y') if delivery else '—'}}</td>
+{% if not completed %}<td><span class="due-badge {{status}}">{{statuses[status]}}</span></td>{% endif %}
+<td>{{pct(order)}}% pago</td>
+{% if not completed %}<td><form method="post" action="/os/{{order.id}}/finalizar"><input type="hidden" name="csrf" value="{{csrf}}"><button type="submit">Finalizar pedido</button></form></td>{% endif %}
+</tr>{% else %}<tr><td colspan="{{5 if completed else 7}}">Nenhum pedido {{'finalizado' if completed else 'em aberto'}} neste filtro.</td></tr>{% endfor %}</tbody></table>''',
+ rows=rows,completed=completed,due_filter=due_filter,statuses=DUE_STATUSES,
+ store=store,pct=pct,local_order_date=local_order_date)
+
+@app.route('/os/<int:id>/finalizar',methods=['POST'])
+def complete_order(id):
+ order=Order.query.filter_by(id=id).with_for_update().first_or_404()
+ if order.store_id!=selected_store() or not access(order):abort(403)
+ if not db.session.get(OrderCompletion,id):
+  db.session.add(OrderCompletion(order_id=id))
+  db.session.commit()
+ return redirect('/',code=303)
+
 FORM='''<form method="post" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{csrf}}"><div class="grid"><label>Atendente<input name="attendant" value="{{o.attendant if o else ''}}" required></label><label>Cliente<input name="client" value="{{o.client if o else ''}}" required></label><label>WhatsApp<input name="phone" value="{{o.phone if o else ''}}"></label><label>Data de entrega<input type="date" name="delivery" value="{{o.delivery if o else ''}}"></label></div><section aria-labelledby="pieces-title" style="margin:16px 0">
 <h3 id="pieces-title">Peças do pedido</h3>
 <p>Adicione uma peça para cada modelo e preencha as quantidades pedidas.</p>
@@ -496,7 +577,7 @@ def detail(id):
  if not access(o):abort(403)
  s=db.session.get(Store,o.store_id)
  return page('OS %06d'%id,'''<style>
-.os-sheet{--ink:#000;--accent:#a6ed50;--line:#d7e1d4;--soft:#f6faf3;font:12px Arial,sans-serif;color:var(--ink);background:#fff;max-width:794px;margin:auto;padding:22px;border:1px solid var(--line);border-radius:12px;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+.os-sheet{--ink:#000;--accent:#a6ed50;--line:#d7e1d4;font:12px Arial,sans-serif;color:var(--ink);background:#fff;max-width:794px;margin:auto;padding:22px;border:1px solid var(--line);border-radius:12px;print-color-adjust:exact;-webkit-print-color-adjust:exact}
 .os-sheet *{box-sizing:border-box}
 .os-top{display:flex;justify-content:space-between;align-items:start;gap:12px;border-bottom:1px solid var(--line);padding-bottom:14px}
 .os-top h1{font-size:29px;margin:0;color:var(--ink);letter-spacing:.2px}
@@ -504,15 +585,15 @@ def detail(id):
 .os-sub{color:var(--ink);margin-top:4px}.os-number{border:1px solid var(--line);border-top:3px solid var(--accent);border-radius:5px;padding:9px 12px;min-width:95px;text-align:center}
 .os-number p{font-size:16px;margin:5px 0 0;font-weight:bold}
 .os-fields{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);margin-top:9px}
-.os-field{padding:8px;border-bottom:1px solid var(--line);min-width:0;overflow-wrap:anywhere}.os-field.wide{grid-column:span 2}
-.os-bar{border-left:4px solid var(--accent);border-bottom:1px solid var(--line);background:var(--soft);color:var(--ink);font-weight:bold;padding:7px 9px;letter-spacing:.4px}
+.os-field{padding:8px;border:1px solid #343c30;background:#000;color:var(--accent);min-width:0;overflow-wrap:anywhere}.os-field.wide{grid-column:span 2}
+.os-bar{border-left:4px solid var(--accent);border-bottom:1px solid var(--line);background:#000;color:var(--accent);font-weight:bold;padding:7px 9px;letter-spacing:.4px}
 .os-gallery{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding-top:8px}
 .os-gallery.os-single{grid-template-columns:1fr}
 .os-model{margin:0;border:1px solid var(--line);border-radius:5px;overflow:hidden;break-inside:avoid}
 .os-model img{width:100%;height:230px;object-fit:contain;display:block;background:#fff}
 .os-single img{height:360px}
 .os-model figcaption{padding:6px 9px;border-top:1px solid var(--line);overflow-wrap:anywhere}
-.os-section{margin-top:12px}.os-notes{border:1px solid var(--line);padding:9px;min-height:38px;white-space:pre-wrap}
+.os-section{margin-top:12px}.os-notes{border:1px solid #343c30;background:#000;color:var(--accent);padding:9px;min-height:38px;white-space:pre-wrap}
 .os-logo{max-height:44px;max-width:160px;object-fit:contain}
 @media(max-width:560px){.os-sheet{padding:12px}.os-top h1{font-size:21px}.os-gallery{grid-template-columns:1fr}.os-model img{height:200px}}
 @media print{
@@ -535,7 +616,7 @@ def detail(id):
 </style>
 <div class="os-sheet">
 <div class="os-top"><div>{% if s.logo %}<img class="os-logo" src="{{s.logo}}">{% endif %}<h1>ORDEM DE SERVIÇO</h1><div class="os-sub">Confecção e personalização</div></div><div class="os-number"><b>Nº DA OS</b><p>{{'%06d'|format(o.id)}}</p></div></div>
-<div class="os-fields"><div class="os-field wide"><b>Nome do cliente:</b> {{o.client}}</div><div class="os-field"><b>Telefone / WhatsApp:</b> {{o.phone}}</div><div class="os-field"><b>Atendente:</b> {{o.attendant}}</div><div class="os-field"><b>Data do pedido:</b> {{o.created.strftime('%d/%m/%Y') if o.created else ''}}</div><div class="os-field"><b>Data de entrega:</b> {{o.delivery}}</div></div>
+<div class="os-fields"><div class="os-field wide"><b>Nome do cliente:</b> {{o.client}}</div><div class="os-field"><b>Telefone / WhatsApp:</b> {{o.phone}}</div><div class="os-field"><b>Atendente:</b> {{o.attendant}}</div><div class="os-field"><b>Data do pedido:</b> {{local_order_date(o.created)}}</div><div class="os-field"><b>Data de entrega:</b> {{delivery.strftime("%d/%m/%Y") if delivery else "—"}}</div></div>
 <div class="os-section"><div class="os-bar">ARTES E MODELOS</div>
 {% if art_models %}<div class="os-gallery{% if art_models|length == 1 %} os-single{% endif %}">
 {% for model in art_models %}<figure class="os-model"><img src="{{model.image}}" alt="{{model.name or ('Modelo ' ~ loop.index)}}"><figcaption>{{model.name or ('Modelo ' ~ loop.index)}}</figcaption></figure>{% endfor %}
@@ -550,7 +631,7 @@ def detail(id):
 <div class="os-section"><div class="os-bar">OBSERVAÇÕES</div><div class="os-notes">{{o.notes}}</div></div>
 <div class="os-section"><div class="os-bar">APROVAÇÃO E PAGAMENTO</div><div class="os-fields"><div class="os-field"><b>Aprovação da arte:</b> ( ) Sim ( ) Não</div><div class="os-field"><b>Pagamento:</b> {{pct(o)}}% recebido</div></div></div>
 </div>
-<div class="no-print" style="margin-top:20px"><button onclick="window.print()">Imprimir / PDF</button> <a href="/os/{{o.id}}/edit">Editar</a><p><b>Interno:</b> R$ {{o.total}} total | R$ {{paid(o)}} recebido | R$ {{o.total-paid(o)}} restante</p><form method="post" action="/os/{{o.id}}/pay"><input type="hidden" name="csrf" value="{{csrf}}"><input name="amount" type="number" min=".01" step=".01" placeholder="Novo pagamento"><button>Registrar</button></form></div>''',o=o,s=s,pct=pct,paid=paid,pieces=order_pieces(o),size_options=SIZE_OPTIONS,art_models=order_art_models(o))
+<div class="no-print" style="margin-top:20px"><button onclick="window.print()">Imprimir / PDF</button> <a href="/os/{{o.id}}/edit">Editar</a><p><b>Interno:</b> R$ {{o.total}} total | R$ {{paid(o)}} recebido | R$ {{o.total-paid(o)}} restante</p><form method="post" action="/os/{{o.id}}/pay"><input type="hidden" name="csrf" value="{{csrf}}"><input name="amount" type="number" min=".01" step=".01" placeholder="Novo pagamento"><button>Registrar</button></form></div>''',o=o,s=s,pct=pct,paid=paid,pieces=order_pieces(o),size_options=SIZE_OPTIONS,art_models=order_art_models(o),local_order_date=local_order_date,delivery=delivery_date(o.delivery))
 
 @app.route('/os/<int:id>/pay',methods=['POST'])
 def pay(id):
@@ -624,7 +705,7 @@ def reports():
  u=me()
  period=request.args.get('period','day')
  if period not in ('day','week','month'):abort(400)
- today=datetime.now().date()
+ today=datetime.now(BUSINESS_TIMEZONE).date()
  if period=='day':start=today
  elif period=='week':start=today-timedelta(days=today.weekday())
  else:start=today.replace(day=1)
@@ -642,7 +723,7 @@ def reports():
   if not allowed_store(sid):abort(403)
   chosen=[s for s in available if s.id==sid]
  ids=[s.id for s in chosen]
- orders=(Order.query.filter(Order.store_id.in_(ids),Order.created>=datetime.combine(start,datetime.min.time()),Order.created<datetime.combine(end,datetime.min.time())).all() if ids else [])
+ orders=(Order.query.filter(Order.store_id.in_(ids),Order.created>=utc_midnight(start),Order.created<utc_midnight(end)).all() if ids else [])
  def totals(items):
   total=sum((o.total or Decimal(0) for o in items),Decimal(0))
   received=sum((paid(o) for o in items),Decimal(0))
