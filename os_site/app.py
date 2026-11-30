@@ -58,7 +58,9 @@ def pct(o):return round(100*float(paid(o)/o.total)) if o.total else 0
 def protect():
  import secrets
  if 'csrf' not in session:session['csrf']=secrets.token_hex(20)
- if request.method=='POST' and request.form.get('csrf')!=session['csrf']:abort(403)
+ if request.method=='POST' and request.form.get('csrf')!=session['csrf']:
+  if request.endpoint=='login':return redirect('/' if me() else '/login?expired=1',code=303)
+  abort(403)
  if request.endpoint not in ('setup','login','health','forgot_password','reset_password') and not me():return redirect('/login')
 def page(title,body,**ctx):
  html='''<!doctype html><html lang="pt-br"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{title}}</title><style>body{font:15px Arial;margin:0;background:#f2f5fa;color:#20314b}header{background:#203e68;color:white;padding:18px}nav{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}nav a{color:white;margin-right:6px;display:inline-block;padding:6px 3px}nav a[href='/stores']{background:#fff;color:#203e68;border-radius:6px;padding:7px 12px;font-weight:bold}main{max-width:900px;margin:20px auto;background:white;padding:22px;border-radius:10px}input,textarea,select{padding:10px;border:1px solid #aab9c9;border-radius:5px;max-width:100%;box-sizing:border-box}label{display:block;margin:10px 0}label[hidden]{display:none}button{padding:10px 20px;background:#145bb2;color:white;border:0;border-radius:5px;cursor:pointer}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px} .art{height:340px;border:2px dashed #9caac0;display:flex;justify-content:center;align-items:center;overflow:hidden}.art img{max-width:100%;max-height:100%;object-fit:contain}table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px solid #ddd;text-align:left}@media(max-width:650px){.grid{grid-template-columns:1fr}}@media print{header,.no-print{display:none}main{margin:0;padding:0;max-width:none;border:0}h2{margin:2mm 0;font-size:16px}p{margin:2mm 0;font-size:11px}.art{height:105mm;break-inside:avoid} .art img{max-width:100%;max-height:100%;object-fit:contain}@page{size:A4 portrait;margin:9mm}}/* Visual renovado: somente telas, sem alterar OS impressa */
@@ -151,10 +153,15 @@ def setup():
   if len(request.form.get('password',''))<3:return 'Senha mínima de 3 caracteres',400
   s=Store(name=request.form['store']);db.session.add(s);db.session.flush();db.session.add(User(name=request.form['name'],password=generate_password_hash(request.form['password']),store_id=s.id,role='admin'));db.session.commit();return redirect('/login')
  return page('Configurar primeira loja','''<form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><label>Loja<input name="store" required></label><label>Usuário administrador<input name="name" required></label><label>Senha (mínimo 3 caracteres)<input name="password" type="password" minlength="3" required></label><button>Criar</button></form>''')
+@app.after_request
+def prevent_cached_login(response):
+ if request.endpoint=='login':response.headers['Cache-Control']='no-store'
+ return response
+
 @app.route('/login',methods=['GET','POST'])
 def login():
  # A tela de login permanece acessivel mesmo quando nao ha usuarios no banco.
- error=''
+ error='Sua sessão expirou. Escolha a loja e entre novamente.' if request.args.get('expired')=='1' else ''
  username=''
  stores=Store.query.order_by(Store.name,Store.id).all()
  store_id=request.form.get('store_id',type=int)
@@ -167,7 +174,12 @@ def login():
    return redirect('/')
   app.logger.warning('Login recusado: usuário não encontrado ou senha incorreta; banco configurado=%s', bool(os.environ.get('DATABASE_URL')))
   error='Confira a loja, o usuário e a senha e tente novamente.'
- return page('Login — OS DSTAK','''<section class="login-panel" style="max-width:440px;margin:0 auto;padding:14px 0 22px"><p style="color:#58718c;margin-top:0">Entre com seu usuário e senha para acessar as ordens de serviço.</p>{% if error %}<p role="alert" style="padding:12px;border:1px solid #d59a55;border-radius:8px;color:#ffe0ad">{{error}}</p>{% endif %}<form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><label>Loja<select name="store_id" style="display:block;width:100%" required autofocus><option value="">Escolha a loja</option>{% for s in stores %}<option value="{{s.id}}" {% if s.id==store_id %}selected{% endif %}>{{s.name}}</option>{% endfor %}</select></label><label>Usuário<input name="name" value="{{username}}" autocomplete="username" placeholder="Digite seu usuário" required></label><label>Senha<input type="password" name="password" autocomplete="current-password" placeholder="Digite sua senha" required></label><button type="submit" style="width:100%;margin-top:12px">Entrar no sistema</button></form><p><a href="/forgot-password">Esqueci minha senha</a></p><p style="font-size:13px;color:#61748a;margin-top:22px">Ainda não tem acesso? Solicite ao administrador o cadastro do seu usuário e senha. O cadastro fica em <b>Administração → Login de filial</b>.</p></section>''',error=error,username=username,stores=stores,store_id=store_id)
+ return page('Login — OS DSTAK','''<section class="login-panel" style="max-width:440px;margin:0 auto;padding:14px 0 22px"><p style="color:#58718c;margin-top:0">Entre com seu usuário e senha para acessar as ordens de serviço.</p>{% if error %}<p role="alert" style="padding:12px;border:1px solid #d59a55;border-radius:8px;color:#ffe0ad">{{error}}</p>{% endif %}<form method="post" id="login-form"><input type="hidden" name="csrf" value="{{csrf}}"><label>Loja<select name="store_id" style="display:block;width:100%" required autofocus><option value="">Escolha a loja</option>{% for s in stores %}<option value="{{s.id}}" {% if s.id==store_id %}selected{% endif %}>{{s.name}}</option>{% endfor %}</select></label><label>Usuário<input name="name" value="{{username}}" autocomplete="username" placeholder="Digite seu usuário" required></label><label>Senha<input type="password" name="password" autocomplete="current-password" placeholder="Digite sua senha" required></label><button type="submit" style="width:100%;margin-top:12px">Entrar no sistema</button></form><p><a href="/forgot-password">Esqueci minha senha</a></p><p style="font-size:13px;color:#61748a;margin-top:22px">Ainda não tem acesso? Solicite ao administrador o cadastro do seu usuário e senha. O cadastro fica em <b>Administração → Login de filial</b>.</p></section><script>
+const loginForm = document.getElementById('login-form');
+const loginButton = loginForm.querySelector('button[type="submit"]');
+loginForm.addEventListener('submit', () => { loginButton.disabled = true; });
+window.addEventListener('pageshow', () => { loginButton.disabled = false; });
+</script>''',error=error,username=username,stores=stores,store_id=store_id)
 @app.route('/forgot-password',methods=['GET','POST'])
 def forgot_password():
  import secrets,hashlib,smtplib
