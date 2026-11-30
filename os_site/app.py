@@ -138,9 +138,6 @@ td,th{border-bottom-color:#3e513c}
 tr:nth-child(even) td{background:#222f23}
 tr:hover td{background:#314332}
 .art{background:#152017;border-color:#648b4a}
-.os-sheet{background:white;color:#273849}
-.os-sheet .os-bar{background:#8198a4;color:white}
-.os-sheet .os-field,.os-sheet .os-choices,.os-sheet .os-sizes,.os-sheet .os-notes{color:#273849}
 }
 </style><header><b>OS DSTAK</b>{% if me %}<nav><a href="/">Pedidos</a><a href="/new">Nova OS</a><a href="/search">Pesquisar</a><a href="/finance">Balanço</a><a href="/reports">Relatórios</a><a href="/stores">Outras Lojas</a>{% if me.role=='admin' %}<a href="/admin">Administração</a>{% endif %}<a href="/logout">Sair</a></nav>{% endif %}</header><main><h2>{{title}}</h2>'''+body+'</main></html>'
  return render_template_string(html,title=title,me=me(),csrf=session['csrf'],**ctx)
@@ -499,12 +496,12 @@ def detail(id):
  if not access(o):abort(403)
  s=db.session.get(Store,o.store_id)
  return page('OS %06d'%id,'''<style>
-.os-sheet{--ink:#18211a;--accent:#a6ed50;--line:#d7e1d4;--soft:#f6faf3;font:12px Arial,sans-serif;color:var(--ink);background:#fff;max-width:794px;margin:auto;padding:22px;border:1px solid var(--line);border-radius:12px;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+.os-sheet{--ink:#000;--accent:#a6ed50;--line:#d7e1d4;--soft:#f6faf3;font:12px Arial,sans-serif;color:var(--ink);background:#fff;max-width:794px;margin:auto;padding:22px;border:1px solid var(--line);border-radius:12px;print-color-adjust:exact;-webkit-print-color-adjust:exact}
 .os-sheet *{box-sizing:border-box}
 .os-top{display:flex;justify-content:space-between;align-items:start;gap:12px;border-bottom:1px solid var(--line);padding-bottom:14px}
 .os-top h1{font-size:29px;margin:0;color:var(--ink);letter-spacing:.2px}
 .os-top h1::before{content:"";display:block;width:40px;border-top:4px solid var(--accent);margin-bottom:8px}
-.os-sub{color:#506351;margin-top:4px}.os-number{border:1px solid var(--line);border-top:3px solid var(--accent);border-radius:5px;padding:9px 12px;min-width:95px;text-align:center}
+.os-sub{color:var(--ink);margin-top:4px}.os-number{border:1px solid var(--line);border-top:3px solid var(--accent);border-radius:5px;padding:9px 12px;min-width:95px;text-align:center}
 .os-number p{font-size:16px;margin:5px 0 0;font-weight:bold}
 .os-fields{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);margin-top:9px}
 .os-field{padding:8px;border-bottom:1px solid var(--line);min-width:0;overflow-wrap:anywhere}.os-field.wide{grid-column:span 2}
@@ -521,7 +518,7 @@ def detail(id):
 @media print{
  @page{size:A4 portrait;margin:8mm}
  html,body{width:100%;background:#fff}
- main{width:auto!important;box-shadow:none!important}
+ main{width:auto!important;box-shadow:none!important;color:#000}
  .os-sheet{width:100%;max-width:none;padding:0;border:0;font-size:10px}
  .os-top h1{font-size:24px}
  .os-gallery{grid-template-columns:repeat(2,minmax(0,1fr))}
