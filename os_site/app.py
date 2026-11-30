@@ -1,6 +1,7 @@
 import base64, json, os, re
 from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
+from urllib.parse import urlencode
 from decimal import Decimal
 from flask import Flask,request,redirect,session,render_template_string,abort,flash,get_flashed_messages,Response
 from flask_sqlalchemy import SQLAlchemy
@@ -646,8 +647,22 @@ def detail(id):
   if quantity:
    category=piece['kind']
    category_totals[category]=category_totals.get(category,0)+quantity
+ phone=re.sub(r'\D','',o.phone or '')
+ if len(phone) in (10,11):phone='55'+phone
+ whatsapp_url=None
+ if 10<=len(phone)<=15:
+  lines=[f'Olá, {o.client}! Segue o resumo da sua ordem de serviço nº {o.id:06d}.']
+  delivery=delivery_date(o.delivery)
+  if delivery:lines.append('Entrega: '+delivery.strftime('%d/%m/%Y'))
+  for piece in pieces:
+   label=' · '.join(filter(None,(piece['kind'],piece.get('collar'),piece.get('sleeve'),piece.get('product'))))
+   sizes=', '.join(f'{size}: {piece["quantities"][size]}' for size in SIZE_OPTIONS if size in piece['quantities'])
+   lines.append(' — '.join(filter(None,(label,sizes,piece.get('legacy')))))
+  if category_totals:lines.append(f'Total: {sum(category_totals.values())} peças.')
+  whatsapp_url='https://web.whatsapp.com/send?'+urlencode({'phone':phone,'text':'\n'.join(lines)})
  return page('OS %06d'%id,'''<style>
-.os-sheet{--ink:#000;--accent:#a6ed50;--line:#d7e1d4;--soft:#f6faf3;font:12px Arial,sans-serif;color:var(--ink);background:#fff;max-width:794px;margin:auto;padding:22px;border:1px solid var(--line);border-radius:12px;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+.os-sheet{--ink:#000;--accent:#a6ed50;--line:#d7e1d4;--soft:#f6faf3;font:12px Arial,sans-serif;color:var(--ink);background:#fff;width:100%;box-sizing:border-box;margin:auto;padding:22px;border:1px solid var(--line);border-radius:12px;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+@media screen{main:has(>.os-sheet){width:calc(100% - 32px);max-width:none;box-sizing:border-box}}
 .os-sheet *{box-sizing:border-box}
 .os-top{display:flex;justify-content:space-between;align-items:start;gap:12px;border-bottom:1px solid var(--line);padding-bottom:14px}
 .os-top h1{font-size:29px;margin:0;color:var(--ink);letter-spacing:.2px}
@@ -664,7 +679,10 @@ def detail(id):
 .os-single img{height:360px}
 .os-model figcaption{padding:6px 9px;border-top:1px solid var(--line);overflow-wrap:anywhere}
 .os-section{margin-top:12px}.os-notes{border:1px solid var(--line);padding:9px;min-height:38px;white-space:pre-wrap}
-.os-piece-sizes{font-size:16px;line-height:1.55;margin-top:4px}
+.os-piece-sizes{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:16px;margin-top:6px}
+.os-size-pair{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.os-size-label{display:inline-grid;place-items:center;width:1.85em;height:1.85em;padding:0 2px;background:var(--accent);border:1px solid #598520;color:#000;font-weight:bold}
+.os-whatsapp{display:inline-block;margin:5px;padding:9px 12px;border:1px solid #66875a;border-radius:6px;font-weight:bold;text-decoration:none}
 .os-piece-total{font-size:15px;float:right;margin-left:8px}
 .os-quantity-summary{margin-top:8px;padding:9px 12px;border:1px solid var(--line);border-left:4px solid var(--accent);background:var(--soft);break-inside:avoid}
 .os-quantity-summary dl{display:flex;gap:8px 20px;flex-wrap:wrap;margin:6px 0 0}
@@ -676,7 +694,9 @@ def detail(id):
  @page{size:A4 portrait;margin:8mm}
  html,body{width:100%;background:#fff}
  main{width:auto!important;box-shadow:none!important;color:#000}
- .os-sheet{width:100%;max-width:none;padding:0;border:0;font-size:10px}
+ .os-sheet{width:100%;max-width:none;min-height:281mm;padding:0;border:0;font-size:10px}
+ .os-sheet .os-field,.os-model{break-inside:avoid}
+ main>h2:first-child{display:none}
  .os-top h1{font-size:24px}
  .os-gallery{grid-template-columns:repeat(2,minmax(0,1fr))}
  .os-gallery.os-single{grid-template-columns:1fr}
@@ -704,7 +724,7 @@ def detail(id):
 {% for piece in pieces %}
 <div class="os-field" style="break-inside:avoid"><b>{{piece.kind}}{% if piece.collar %} · Gola {{piece.collar|lower}}{% endif %}{% if piece.sleeve %} · Manga {{piece.sleeve|lower}}{% endif %}</b>
 {% if piece.product %} · {{piece.product}}{% endif %}
-{% if piece.quantities %}<span class="os-piece-total"><b>{{piece.quantities.values()|sum}} un.</b></span><div class="os-piece-sizes">{% for size in size_options if size in piece.quantities %}{% if not loop.first %} · {% endif %}{{size}}: <b>{{piece.quantities[size]}}</b>{% endfor %}</div>{% endif %}
+{% if piece.quantities %}<span class="os-piece-total"><b>{{piece.quantities.values()|sum}} un.</b></span><div class="os-piece-sizes">{% for size in size_options if size in piece.quantities %}<span class="os-size-pair"><span class="os-size-label">{{size}}</span><strong>{{piece.quantities[size]}}</strong></span>{% endfor %}</div>{% endif %}
 {% if piece.legacy %}<div>{{piece.legacy}}</div>{% endif %}</div>
 {% endfor %}
 {% if category_totals %}
@@ -719,7 +739,7 @@ def detail(id):
 <div class="os-section"><div class="os-bar">OBSERVAÇÕES</div><div class="os-notes">{{o.notes}}</div></div>
 <div class="os-section"><div class="os-bar">APROVAÇÃO E PAGAMENTO</div><div class="os-fields"><div class="os-field"><b>Aprovação da arte:</b> ( ) Sim ( ) Não</div><div class="os-field"><b>Pagamento:</b> {{pct(o)}}% recebido</div></div></div>
 </div>
-<div class="no-print" style="margin-top:20px"><button onclick="window.print()">Imprimir / PDF</button> <a href="/os/{{o.id}}/edit">Editar</a><p><b>Interno:</b> R$ {{o.total}} total | R$ {{paid(o)}} recebido | R$ {{o.total-paid(o)}} restante</p><form method="post" action="/os/{{o.id}}/pay"><input type="hidden" name="csrf" value="{{csrf}}"><input name="amount" type="number" min=".01" step=".01" placeholder="Novo pagamento"><button>Registrar</button></form></div>''',o=o,s=s,pct=pct,paid=paid,pieces=pieces,category_totals=category_totals,show_store_logo=bool(s and s.logo and s.logo!=general_logo),size_options=SIZE_OPTIONS,art_models=order_art_models(o),local_order_date=local_order_date,delivery=delivery_date(o.delivery))
+<div class="no-print" style="margin-top:20px"><button onclick="window.print()">Imprimir / PDF</button> {% if whatsapp_url %}<a class="os-whatsapp" href="{{whatsapp_url}}" target="_blank" rel="noopener noreferrer">Enviar WhatsApp</a>{% else %}<span>Cadastre um WhatsApp válido para enviar.</span>{% endif %} <a href="/os/{{o.id}}/edit">Editar</a><p><b>Interno:</b> R$ {{o.total}} total | R$ {{paid(o)}} recebido | R$ {{o.total-paid(o)}} restante</p><form method="post" action="/os/{{o.id}}/pay"><input type="hidden" name="csrf" value="{{csrf}}"><input name="amount" type="number" min=".01" step=".01" placeholder="Novo pagamento"><button>Registrar</button></form></div>''',o=o,s=s,pct=pct,paid=paid,pieces=pieces,category_totals=category_totals,whatsapp_url=whatsapp_url,show_store_logo=bool(s and s.logo and s.logo!=general_logo),size_options=SIZE_OPTIONS,art_models=order_art_models(o),local_order_date=local_order_date,delivery=delivery_date(o.delivery))
 
 @app.route('/os/<int:id>/pay',methods=['POST'])
 def pay(id):
