@@ -120,6 +120,9 @@ main{background:#1b241d;color:#e9f3e7;border-color:#354735;box-shadow:0 16px 48p
 main>h2:first-child,h3,label{color:#dcefd5}
 a{color:#b4f26c}
 input,select,textarea{background:#111a13;color:#a6ed50!important;-webkit-text-fill-color:#a6ed50;border-color:#4a6049}
+label input,label select,label textarea,main input:not([type=hidden]){color:#a6ed50!important;-webkit-text-fill-color:#a6ed50!important;caret-color:#a6ed50!important}
+main input::placeholder{color:#9bad91!important;-webkit-text-fill-color:#9bad91!important;opacity:1}
+main input:-webkit-autofill,main input:-webkit-autofill:hover,main input:-webkit-autofill:focus{-webkit-text-fill-color:#a6ed50!important;box-shadow:0 0 0 1000px #111a13 inset!important;caret-color:#a6ed50!important}
 input:focus,select:focus,textarea:focus{border-color:#a6ed50;box-shadow:0 0 0 3px #a6ed5030}
 button{background:#a6ed50;color:#14200f;box-shadow:none}
 button:hover{background:#c2fa7d;color:#14200f}
