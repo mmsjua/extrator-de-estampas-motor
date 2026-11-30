@@ -34,6 +34,9 @@ class OrderPieces(db.Model):
 class OrderCompletion(db.Model):
  order_id=db.Column(db.Integer,db.ForeignKey('order.id'),primary_key=True)
  completed_at=db.Column(db.DateTime,nullable=False,default=datetime.utcnow)
+class OrderDeletion(db.Model):
+ order_id=db.Column(db.Integer,db.ForeignKey('order.id'),primary_key=True)
+ deleted_at=db.Column(db.DateTime,nullable=False,default=datetime.utcnow)
 class Payment(db.Model):
  id=db.Column(db.Integer,primary_key=True);order_id=db.Column(db.Integer);amount=db.Column(db.Numeric(12,2));created=db.Column(db.DateTime,default=datetime.utcnow)
 class RecoveryEmail(db.Model):
@@ -58,9 +61,13 @@ def selected_store():
  if not allowed_store(sid):sid=u.store_id if allowed_store(u.store_id) else next((x.id for x in Store.query.order_by(Store.id).all() if allowed_store(x.id)),None)
  return sid
 def access(o):return allowed_store(o.store_id)
-def visible_orders():
+def order_query(deleted=False):
+ marker=db.session.query(OrderDeletion).filter_by(order_id=Order.id).exists()
+ return Order.query.filter(marker if deleted else ~marker)
+
+def visible_orders(deleted=False):
  sid=selected_store()
- return Order.query.filter_by(store_id=sid) if sid is not None else Order.query.filter(Order.id==-1)
+ return order_query(deleted).filter_by(store_id=sid) if sid is not None else order_query(deleted).filter(Order.id==-1)
 def paid(o):return sum((x.amount for x in Payment.query.filter_by(order_id=o.id)),Decimal(0))
 def pct(o):return round(100*float(paid(o)/o.total)) if o.total else 0
 @app.before_request
@@ -294,18 +301,23 @@ def utc_midnight(day):
 
 @app.route('/')
 def home():
- completed=request.args.get('view')=='completed'
+ view=request.args.get('view')
+ completed=view=='completed'
+ deleted=view=='deleted'
+ show_due=not (completed or deleted)
  due_filter=request.args.get('due')
  today=datetime.now(BUSINESS_TIMEZONE).date()
  completion_exists=db.session.query(OrderCompletion).filter_by(order_id=Order.id).exists()
- orders=(visible_orders().filter(completion_exists if completed else ~completion_exists)
+ orders=visible_orders(deleted)
+ if not deleted:orders=orders.filter(completion_exists if completed else ~completion_exists)
+ orders=(orders
          .options(load_only(Order.id,Order.client,Order.created,Order.delivery,Order.total))
          .order_by(Order.id.desc()))
  rows=[]
  for order in orders:
   delivery=delivery_date(order.delivery)
   status=delivery_status(delivery,today)
-  if not completed and due_filter in DUE_STATUSES and status!=due_filter:continue
+  if show_due and due_filter in DUE_STATUSES and status!=due_filter:continue
   rows.append((order,delivery,status))
  store=db.session.get(Store,selected_store()) if selected_store() else None
  return page('Pedidos','''<style>
@@ -344,10 +356,11 @@ def home():
 </div>
 <div class="orders-filters">
 <div class="orders-switch" role="navigation" aria-label="Situação dos pedidos">
-<a href="/" {% if not completed %}aria-current="page"{% endif %}>Em aberto</a>
+<a href="/" {% if show_due %}aria-current="page"{% endif %}>Em aberto</a>
 <a href="/?view=completed" {% if completed %}aria-current="page"{% endif %}>Finalizados</a>
+<a href="/?view=deleted" {% if deleted %}aria-current="page"{% endif %}>Lixeira</a>
 </div>
-{% if not completed %}
+{% if show_due %}
 <div class="orders-deadlines" role="navigation" aria-label="Prazo de entrega">
 <a href="/" {% if not due_filter %}aria-current="page"{% endif %}>Todos os prazos</a>
 {% for status,label in statuses.items() %}<a class="due-badge {{status}}" href="/?due={{status}}" {% if due_filter==status %}aria-current="page"{% endif %}>{{label}}</a>{% endfor %}
@@ -356,25 +369,36 @@ def home():
 </div>
 <div class="orders-table-wrap">
 <table class="orders-table">
-<thead><tr><th>OS</th><th>Cliente</th><th>Data do pedido</th><th>Entrega</th>{% if not completed %}<th>Prazo</th>{% endif %}<th>Pagamento</th>{% if not completed %}<th>Ação</th>{% endif %}</tr></thead>
+<thead><tr><th>OS</th><th>Cliente</th><th>Data do pedido</th><th>Entrega</th>{% if show_due %}<th>Prazo</th>{% endif %}<th>Pagamento</th>{% if show_due or deleted %}<th>Ação</th>{% endif %}</tr></thead>
 <tbody>{% for order,delivery,status in rows %}
-<tr><td><a href="/os/{{order.id}}">{{'%06d'|format(order.id)}}</a></td><td>{{order.client}}</td>
+<tr><td>{% if deleted %}{{'%06d'|format(order.id)}}{% else %}<a href="/os/{{order.id}}">{{'%06d'|format(order.id)}}</a>{% endif %}</td><td>{{order.client}}</td>
 <td>{{local_order_date(order.created)}}</td><td>{{delivery.strftime('%d/%m/%Y') if delivery else '—'}}</td>
-{% if not completed %}<td><span class="due-badge {{status}}">{{statuses[status]}}</span></td>{% endif %}
+{% if show_due %}<td><span class="due-badge {{status}}">{{statuses[status]}}</span></td>{% endif %}
 <td>{{pct(order)}}% pago</td>
-{% if not completed %}<td><form method="post" action="/os/{{order.id}}/finalizar"><input type="hidden" name="csrf" value="{{csrf}}"><button type="submit" class="orders-finish">Finalizar pedido</button></form></td>{% endif %}
-</tr>{% else %}<tr><td colspan="{{5 if completed else 7}}">Nenhum pedido {{'finalizado' if completed else 'em aberto'}} neste filtro.</td></tr>{% endfor %}</tbody></table></div></section>''',
- rows=rows,completed=completed,due_filter=due_filter,statuses=DUE_STATUSES,
+{% if show_due or deleted %}<td><form method="post" action="/os/{{order.id}}/{{'restaurar' if deleted else 'finalizar'}}"><input type="hidden" name="csrf" value="{{csrf}}"><button type="submit" class="orders-finish">{{'Restaurar pedido' if deleted else 'Finalizar pedido'}}</button></form></td>{% endif %}
+</tr>{% else %}<tr><td colspan="{{7 if show_due else 6 if deleted else 5}}">Nenhum pedido {{'excluído' if deleted else 'finalizado' if completed else 'em aberto'}} neste filtro.</td></tr>{% endfor %}</tbody></table></div></section>''',
+ rows=rows,completed=completed,deleted=deleted,show_due=show_due,due_filter=due_filter,statuses=DUE_STATUSES,
  store=store,pct=pct,local_order_date=local_order_date)
 
 @app.route('/os/<int:id>/finalizar',methods=['POST'])
 def complete_order(id):
- order=Order.query.filter_by(id=id).with_for_update().first_or_404()
+ order=order_query().filter_by(id=id).with_for_update().first_or_404()
  if order.store_id!=selected_store() or not access(order):abort(403)
  if not db.session.get(OrderCompletion,id):
   db.session.add(OrderCompletion(order_id=id))
   db.session.commit()
  return redirect('/',code=303)
+
+@app.route('/os/<int:id>/excluir',methods=['POST'],defaults={'restore':False})
+@app.route('/os/<int:id>/restaurar',methods=['POST'],defaults={'restore':True})
+def change_order_deletion(id,restore):
+ order=Order.query.filter_by(id=id).with_for_update().first_or_404()
+ if order.store_id!=selected_store() or not access(order):abort(403)
+ marker=db.session.get(OrderDeletion,id)
+ if restore and marker:db.session.delete(marker)
+ elif not restore and not marker:db.session.add(OrderDeletion(order_id=id))
+ db.session.commit()
+ return redirect('/?view=deleted' if restore else '/',code=303)
 
 FORM='''<form method="post" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{csrf}}"><div class="grid"><label>Atendente<input name="attendant" value="{{o.attendant if o else ''}}" required></label><label>Cliente<input name="client" value="{{o.client if o else ''}}" required></label><label>WhatsApp<input name="phone" value="{{o.phone if o else ''}}"></label><label>Data de entrega<input type="date" name="delivery" value="{{o.delivery if o else ''}}"></label></div><section aria-labelledby="pieces-title" style="margin:16px 0">
 <h3 id="pieces-title">Peças do pedido</h3>
@@ -628,15 +652,15 @@ def new():
 @app.route('/os/<int:id>/edit',methods=['GET','POST'])
 def edit(id):
  if request.method=='POST':
-  o=Order.query.filter_by(id=id).with_for_update().first_or_404()
+  o=order_query().filter_by(id=id).with_for_update().first_or_404()
   if not access(o):abort(403)
   save(o);db.session.commit();return redirect('/os/'+str(id))
- o=db.get_or_404(Order,id)
+ o=order_query().filter_by(id=id).first_or_404()
  if not access(o):abort(403)
  return order_form('Editar OS',o)
 @app.route('/os/<int:id>')
 def detail(id):
- o=db.get_or_404(Order,id)
+ o=order_query().filter_by(id=id).first_or_404()
  if not access(o):abort(403)
  s=db.session.get(Store,o.store_id)
  general_logo,_=general_brand()
@@ -753,11 +777,15 @@ def detail(id):
 <div class="os-section os-notes-section"><div class="os-bar">OBSERVAÇÕES</div><div class="os-notes">{{o.notes}}</div></div>
 <div class="os-section"><div class="os-bar">APROVAÇÃO E PAGAMENTO</div><div class="os-fields"><div class="os-field"><b>Aprovação da arte:</b> ( ) Sim ( ) Não</div><div class="os-field"><b>Pagamento:</b> {{pct(o)}}% recebido</div></div></div>
 </div>
-<div class="no-print" style="margin-top:20px"><button onclick="window.print()">Imprimir / PDF</button> {% if whatsapp_url %}<a class="os-whatsapp" href="{{whatsapp_url}}" target="_blank" rel="noopener noreferrer">Enviar WhatsApp</a>{% else %}<span>Cadastre um WhatsApp válido para enviar.</span>{% endif %} <a href="/os/{{o.id}}/edit">Editar</a><p><b>Interno:</b> R$ {{o.total}} total | R$ {{paid(o)}} recebido | R$ {{o.total-paid(o)}} restante</p><form method="post" action="/os/{{o.id}}/pay"><input type="hidden" name="csrf" value="{{csrf}}"><input name="amount" type="number" min=".01" step=".01" placeholder="Novo pagamento"><button>Registrar</button></form></div>''',o=o,s=s,pct=pct,paid=paid,pieces=pieces,category_totals=category_totals,whatsapp_url=whatsapp_url,show_store_logo=bool(s and s.logo and s.logo!=general_logo),size_options=SIZE_OPTIONS,art_models=art_models,print_expand=print_expand,local_order_date=local_order_date,delivery=delivery_date(o.delivery))
+<div class="no-print" style="margin-top:20px"><button onclick="window.print()">Imprimir / PDF</button> {% if whatsapp_url %}<a class="os-whatsapp" href="{{whatsapp_url}}" target="_blank" rel="noopener noreferrer">Enviar WhatsApp</a>{% else %}<span>Cadastre um WhatsApp válido para enviar.</span>{% endif %} <a href="/os/{{o.id}}/edit">Editar</a>
+{% if can_delete %}<form method="post" action="/os/{{o.id}}/excluir" style="display:inline-block;margin-left:10px" onsubmit="return window.confirm('Mover este pedido para a lixeira?')">
+<input type="hidden" name="csrf" value="{{csrf}}">
+<button type="submit" style="background:#702a2a;color:white">Excluir pedido</button>
+</form>{% endif %}<p><b>Interno:</b> R$ {{o.total}} total | R$ {{paid(o)}} recebido | R$ {{o.total-paid(o)}} restante</p><form method="post" action="/os/{{o.id}}/pay"><input type="hidden" name="csrf" value="{{csrf}}"><input name="amount" type="number" min=".01" step=".01" placeholder="Novo pagamento"><button>Registrar</button></form></div>''',o=o,s=s,pct=pct,paid=paid,pieces=pieces,category_totals=category_totals,whatsapp_url=whatsapp_url,can_delete=o.store_id==selected_store(),show_store_logo=bool(s and s.logo and s.logo!=general_logo),size_options=SIZE_OPTIONS,art_models=art_models,print_expand=print_expand,local_order_date=local_order_date,delivery=delivery_date(o.delivery))
 
 @app.route('/os/<int:id>/pay',methods=['POST'])
 def pay(id):
- o=db.get_or_404(Order,id)
+ o=order_query().filter_by(id=id).with_for_update().first_or_404()
  if not access(o):abort(403)
  try:a=Decimal(request.form.get('amount') or 0)
  except:abort(400)
@@ -774,7 +802,7 @@ def finance():
  stores=[db.session.get(Store,selected_store())] if selected_store() else []
  rows=[]
  for s in stores:
-  oo=Order.query.filter_by(store_id=s.id).all();rows.append((s.name,sum((o.total for o in oo),Decimal(0)),sum((paid(o) for o in oo),Decimal(0))))
+  oo=order_query().filter_by(store_id=s.id).all();rows.append((s.name,sum((o.total for o in oo),Decimal(0)),sum((paid(o) for o in oo),Decimal(0))))
  return page('Balanço','''<table><tr><th>Loja</th><th>Total</th><th>Recebido</th><th>Restante</th></tr>{% for n,t,p in rows %}<tr><td>{{n}}</td><td>R$ {{t}}</td><td>R$ {{p}}</td><td>R$ {{t-p}}</td></tr>{% endfor %}</table>''',rows=rows)
 @app.route('/admin',methods=['GET','POST'])
 def admin():
@@ -883,7 +911,7 @@ def reports():
   if not allowed_store(sid):abort(403)
   chosen=[s for s in available if s.id==sid]
  ids=[s.id for s in chosen]
- orders=(Order.query.filter(Order.store_id.in_(ids),Order.created>=utc_midnight(start),Order.created<utc_midnight(end)).all() if ids else [])
+ orders=(order_query().filter(Order.store_id.in_(ids),Order.created>=utc_midnight(start),Order.created<utc_midnight(end)).all() if ids else [])
  def totals(items):
   total=sum((o.total or Decimal(0) for o in items),Decimal(0))
   received=sum((paid(o) for o in items),Decimal(0))
