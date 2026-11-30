@@ -151,9 +151,9 @@ def login():
  username=''
  if request.method=='POST':
   username=request.form.get('name','').strip()
-  u=User.query.filter_by(name=username).first()
+  u=User.query.filter(db.func.lower(User.name)==username.lower()).first()
   if u and check_password_hash(u.password,request.form.get('password','')):session.clear();session['uid']=u.id;return redirect('/')
-  app.logger.warning('Login recusado: usuário não encontrado ou senha incorreta')
+  app.logger.warning('Login recusado: usuário não encontrado ou senha incorreta; banco configurado=%s', bool(os.environ.get('DATABASE_URL')))
   error='Usuário ou senha incorretos. Confira seus dados e tente novamente.'
  return page('Login — OS DSTAK','''<section class="login-panel" style="max-width:440px;margin:0 auto;padding:14px 0 22px"><p style="color:#58718c;margin-top:0">Entre com seu usuário e senha para acessar as ordens de serviço.</p>{% if error %}<p role="alert" style="padding:12px;border:1px solid #d59a55;border-radius:8px;color:#ffe0ad">{{error}}</p>{% endif %}<form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><label>Usuário<input name="name" value="{{username}}" autocomplete="username" placeholder="Digite seu usuário" required autofocus></label><label>Senha<input type="password" name="password" autocomplete="current-password" placeholder="Digite sua senha" required></label><button type="submit" style="width:100%;margin-top:12px">Entrar no sistema</button></form><p><a href="/forgot-password">Esqueci minha senha</a></p><p style="font-size:13px;color:#61748a;margin-top:22px">Ainda não tem acesso? Solicite ao administrador o cadastro do seu usuário e senha. O cadastro fica em <b>Administração → Login de filial</b>.</p></section>''',error=error,username=username)
 @app.route('/forgot-password',methods=['GET','POST'])
