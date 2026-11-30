@@ -418,9 +418,16 @@ FORM='''<form method="post" enctype="multipart/form-data"><input type="hidden" n
 <label>Confecção<select data-field="product"><option value="">Selecione</option>{% for value in products %}<option>{{value}}</option>{% endfor %}</select></label>
 <label>Tecido<input data-field="fabric" list="fabric-options" maxlength="80" placeholder="Digite o tecido"></label><label data-shirt>Gola<select data-field="collar"><option value="">Selecione</option>{% for value in collars %}<option>{{value}}</option>{% endfor %}</select></label>
 <label data-shirt>Manga<select data-field="sleeve"><option value="">Selecione</option>{% for value in sleeves %}<option>{{value}}</option>{% endfor %}</select></label>
-</div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(64px,1fr));gap:8px;margin:8px 0">
-{% for size in size_options %}<label>{{size}}<input type="number" data-size="{{size}}" min="0" max="999999" step="1" placeholder="Qtd."></label>{% endfor %}
-</div><label data-legacy hidden>Quantidades do pedido antigo<textarea data-field="legacy"></textarea></label>
+</div>{% macro quantity_grid(sizes) %}
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(64px,1fr));gap:8px;margin:8px 0">
+{% for size in sizes %}<label>{{size}}<input type="number" data-size="{{size}}" min="0" max="999999" step="1" placeholder="Qtd."></label>{% endfor %}
+</div>
+{% endmacro %}
+{{quantity_grid(size_options|reject('in',babylook_sizes))}}
+<section data-babylook hidden aria-label="Tamanhos Babylook" style="border-top:1px solid #4a6049;padding-top:8px;margin-top:14px">
+<h4 style="margin:4px 0">Tamanhos Babylook</h4>
+{{quantity_grid(size_options|select('in',babylook_sizes))}}
+</section><label data-legacy hidden>Quantidades do pedido antigo<textarea data-field="legacy"></textarea></label>
 <button type="button" data-remove>Remover peça</button></fieldset></template>
 <section aria-labelledby="art-title">
 <h3 id="art-title">Artes e modelos</h3>
@@ -455,12 +462,14 @@ function addPiece(piece = {}) {
   for (const input of row.querySelectorAll('[data-size]')) {
     input.value = piece.quantities?.[input.dataset.size] || '';
   }
+  const babylookSection = row.querySelector('[data-babylook]');
   const updateOptions = () => {
     const sizes = fields.kind.value === 'Camisa' ? {{shirt_sizes|tojson}} : {{other_sizes|tojson}};
     for (const input of row.querySelectorAll('[data-size]')) {
       input.disabled = !sizes.includes(input.dataset.size);
       input.closest('label').hidden = input.disabled;
     }
+    babylookSection.hidden = !babylookSection.querySelector('[data-size]:enabled');
     for (const label of row.querySelectorAll('[data-shirt]')) {
       label.hidden = ['Short', 'Painel', 'Calça'].includes(fields.kind.value) && !piece.collar && !piece.sleeve;
       label.querySelector('select').disabled = label.hidden;
@@ -574,7 +583,8 @@ COLLARS=('Careca','Polo','V')
 SLEEVES=('Curta','Longa')
 SIZE_OPTIONS=('2','4','6','8','10','12','14','16','P','M','G','GG','EX')
 
-SHIRT_SIZE_OPTIONS=(*SIZE_OPTIONS[:-1],'XG','XGG','Babylook')
+BABYLOOK_SIZES=tuple(f'{size} Babylook' for size in ('P','M','G','GG','XG','XGG'))
+SHIRT_SIZE_OPTIONS=(*SIZE_OPTIONS[:-1],'XG','XGG',*BABYLOOK_SIZES)
 
 def size_field(kind):
  return 'shirt_size' if kind=='Camisa' else 'size'
@@ -593,6 +603,10 @@ ORDER_FORM_FIELDS={
 def order_form_options(previous=(),method=None):
  saved={record.field:record.options for record in OrderFormOptions.query.all()}
  options={field:list(saved.get(field,default)) for field,(_,default,_) in ORDER_FORM_FIELDS.items()}
+ if 'Babylook' in options['shirt_size']:
+  sizes=options['shirt_size']
+  index=sizes.index('Babylook')
+  sizes[index:index+1]=[size for size in BABYLOOK_SIZES if size not in sizes]
  for piece in previous:
   for field in ('kind','product','collar','sleeve'):
    value=piece.get(field)
@@ -614,8 +628,8 @@ def order_pieces(o):
  quantities={}
  legacy=[]
  for part in filter(None,(text.strip() for text in raw.split('|'))):
-  match=re.fullmatch(r'(\w+):\s*(\d{1,6})',part)
-  if match and match[1] in (*SHIRT_SIZE_OPTIONS,*SIZE_OPTIONS):
+  match=re.fullmatch(r'([^:]+):\s*(\d{1,6})',part)
+  if match and match[1] in (*SHIRT_SIZE_OPTIONS,*SIZE_OPTIONS,'Babylook'):
    if int(match[2]):quantities[match[1]]=int(match[2])
   else:legacy.append(part)
  return [dict(kind='Camisa',product=o.product or '',collar=o.collar or '',
@@ -669,7 +683,7 @@ def order_form(title,o=None):
  options=order_form_options(pieces,o.method if o else None)
  return page(title,FORM,o=o,pieces=pieces,kinds=options['kind'],products=options['product'],
              collars=options['collar'],sleeves=options['sleeve'],size_options=tuple(dict.fromkeys((*options['shirt_size'],*options['size']))),
-             shirt_sizes=options['shirt_size'],other_sizes=options['size'],
+             shirt_sizes=options['shirt_size'],other_sizes=options['size'],babylook_sizes=(*BABYLOOK_SIZES,'Babylook'),
              methods=options['method'],fabrics=options['fabric'],art_models=order_art_models(o))
 
 def save(o):
