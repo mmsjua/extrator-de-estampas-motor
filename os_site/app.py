@@ -170,7 +170,7 @@ tr:hover td{background:#314332}
 .art{background:#152017;border-color:#648b4a}
 }
 .site-brand{display:flex;align-items:center;gap:12px;color:#a6ed50}
-.site-brand img{display:block;max-width:min(220px,60vw);height:50px;object-fit:contain;background:#fff;padding:4px 7px;border-radius:6px}
+.site-brand img{display:block;width:auto;height:auto;max-height:80px;max-width:min(300px,60vw);object-fit:contain}
 </style><header><div class="site-brand">{% if branding %}<img src="{{url_for('store_brand_image',store_id=branding)}}" alt="Logomarca da loja">{% endif %}<b>OS DSTAK</b></div>{% if me %}<nav><a href="/">Pedidos</a><a href="/new">Nova OS</a><a href="/search">Pesquisar</a><a href="/finance">Balanço</a><a href="/reports">Relatórios</a><a href="/stores">Outras Lojas</a>{% if me.role=='admin' %}<a href="/admin">Administração</a>{% endif %}<a href="/logout">Sair</a></nav>{% endif %}</header><main><h2>{{title}}</h2>'''+body+'</main></html>'
  return render_template_string(html,title=title,me=user,branding=branding,csrf=session['csrf'],**ctx)
 @app.route('/health')
