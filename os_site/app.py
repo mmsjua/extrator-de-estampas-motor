@@ -660,6 +660,9 @@ def detail(id):
    lines.append(' — '.join(filter(None,(label,sizes,piece.get('legacy')))))
   if category_totals:lines.append(f'Total: {sum(category_totals.values())} peças.')
   whatsapp_url='https://web.whatsapp.com/send?'+urlencode({'phone':phone,'text':'\n'.join(lines)})
+ art_models=order_art_models(o)
+ print_expand=(len(art_models)<=2 and len(pieces)<=4 and len(o.notes or '')<=220
+               and (o.notes or '').count('\n')<=3 and not any(piece.get('legacy') for piece in pieces))
  return page('OS %06d'%id,'''<style>
 .os-sheet{--ink:#000;--accent:#a6ed50;--line:#d7e1d4;--soft:#f6faf3;font:12px Arial,sans-serif;color:var(--ink);background:#fff;width:100%;box-sizing:border-box;margin:auto;padding:22px;border:1px solid var(--line);border-radius:12px;print-color-adjust:exact;-webkit-print-color-adjust:exact}
 @media screen{main:has(>.os-sheet){width:calc(100% - 32px);max-width:none;box-sizing:border-box}}
@@ -694,32 +697,43 @@ def detail(id):
  @page{size:A4 portrait;margin:8mm}
  html,body{width:100%;background:#fff}
  main{width:auto!important;box-shadow:none!important;color:#000}
- .os-sheet{width:100%;max-width:none;min-height:281mm;padding:0;border:0;font-size:10px}
- .os-sheet .os-field,.os-model{break-inside:avoid}
  main>h2:first-child{display:none}
- .os-top h1{font-size:24px}
+ .os-sheet{width:100%;max-width:none;padding:0;border:0;font-size:11px;line-height:1.25}
+ .os-sheet .os-field,.os-model{break-inside:avoid}
+ .os-top h1{font-size:25px}
  .os-gallery{grid-template-columns:repeat(2,minmax(0,1fr))}
  .os-gallery.os-single{grid-template-columns:1fr}
- .os-model img{height:48mm}
- .os-single img{height:88mm}
- .os-section{margin-top:8px}
- .os-bar{padding:4px 7px;break-after:avoid}
- .os-fields{margin-top:5px}
- .os-field{padding:5px}
- .os-piece-sizes{font-size:13px}
- .os-piece-total{font-size:12px}
- .os-notes{min-height:12mm}
+ .os-model img{height:50mm}
+ .os-single img{height:90mm}
+ .os-section{margin-top:9px}
+ .os-bar{padding:5px 8px;break-after:avoid}
+ .os-fields{margin-top:6px}
+ .os-field{padding:6px 8px}
+ .os-piece-sizes{font-size:14px}
+ .os-piece-total{font-size:13px}
+ .os-notes{min-height:13mm;overflow-wrap:anywhere}
+ .os-sheet.os-print-expand{display:flex;flex-direction:column;min-height:279mm;font-size:12px}
+ .os-print-expand .os-art-section{display:flex;flex-direction:column;flex:1 0 auto}
+ .os-print-expand .os-gallery{flex:1 0 auto;grid-template-rows:minmax(58mm,1fr)}
+ .os-print-expand .os-gallery.os-single{grid-template-rows:minmax(82mm,1fr)}
+ .os-print-expand .os-model{display:flex;flex-direction:column}
+ .os-print-expand .os-model-image{position:relative;flex:1}
+ .os-print-expand .os-model img{position:absolute;inset:0;width:100%;height:100%}
+ .os-print-expand .os-art-section:has(.os-no-art){flex:0 0 auto}
+ .os-print-expand .os-notes-section{display:flex;flex-direction:column;flex:1 0 auto}
+ .os-print-expand:has(.os-gallery) .os-notes-section{flex:0 0 auto}
+ .os-print-expand .os-notes{flex:1}
  .no-print{display:none!important}
 }
 </style>
-<div class="os-sheet">
+<div class="os-sheet{% if print_expand %} os-print-expand{% endif %}">
 <div class="os-top"><div><div class="os-brands">{% if has_general_logo %}<img class="os-logo" src="{{url_for('general_brand_image')}}" alt="Logomarca geral">{% endif %}
 {% if show_store_logo %}<img class="os-logo" src="{{url_for('store_brand_image',store_id=s.id)}}" alt="Logomarca de {{s.name}}">{% endif %}</div><h1>ORDEM DE SERVIÇO</h1><div class="os-sub">Confecção e personalização</div></div><div class="os-number"><b>Nº DA OS</b><p>{{'%06d'|format(o.id)}}</p></div></div>
 <div class="os-fields"><div class="os-field wide"><b>Nome do cliente:</b> {{o.client}}</div><div class="os-field"><b>Telefone / WhatsApp:</b> {{o.phone}}</div><div class="os-field"><b>Atendente:</b> {{o.attendant}}</div><div class="os-field"><b>Data do pedido:</b> {{local_order_date(o.created)}}</div><div class="os-field"><b>Data de entrega:</b> {{delivery.strftime("%d/%m/%Y") if delivery else "—"}}</div></div>
-<div class="os-section"><div class="os-bar">ARTES E MODELOS</div>
+<div class="os-section os-art-section"><div class="os-bar">ARTES E MODELOS</div>
 {% if art_models %}<div class="os-gallery{% if art_models|length == 1 %} os-single{% endif %}">
-{% for model in art_models %}<figure class="os-model"><img src="{{model.image}}" alt="{{model.name or ('Modelo ' ~ loop.index)}}"><figcaption>{{model.name or ('Modelo ' ~ loop.index)}}</figcaption></figure>{% endfor %}
-</div>{% else %}<div class="os-field">Nenhuma arte anexada.</div>{% endif %}</div>
+{% for model in art_models %}<figure class="os-model"><div class="os-model-image"><img src="{{model.image}}" alt="{{model.name or ('Modelo ' ~ loop.index)}}"></div><figcaption>{{model.name or ('Modelo ' ~ loop.index)}}</figcaption></figure>{% endfor %}
+</div>{% else %}<div class="os-field os-no-art">Nenhuma arte anexada.</div>{% endif %}</div>
 <div class="os-section"><div class="os-bar">PEÇAS E QUANTIDADES</div>
 {% for piece in pieces %}
 <div class="os-field" style="break-inside:avoid"><b>{{piece.kind}}{% if piece.collar %} · Gola {{piece.collar|lower}}{% endif %}{% if piece.sleeve %} · Manga {{piece.sleeve|lower}}{% endif %}</b>
@@ -736,10 +750,10 @@ def detail(id):
 </div>
 {% endif %}
 </div>
-<div class="os-section"><div class="os-bar">OBSERVAÇÕES</div><div class="os-notes">{{o.notes}}</div></div>
+<div class="os-section os-notes-section"><div class="os-bar">OBSERVAÇÕES</div><div class="os-notes">{{o.notes}}</div></div>
 <div class="os-section"><div class="os-bar">APROVAÇÃO E PAGAMENTO</div><div class="os-fields"><div class="os-field"><b>Aprovação da arte:</b> ( ) Sim ( ) Não</div><div class="os-field"><b>Pagamento:</b> {{pct(o)}}% recebido</div></div></div>
 </div>
-<div class="no-print" style="margin-top:20px"><button onclick="window.print()">Imprimir / PDF</button> {% if whatsapp_url %}<a class="os-whatsapp" href="{{whatsapp_url}}" target="_blank" rel="noopener noreferrer">Enviar WhatsApp</a>{% else %}<span>Cadastre um WhatsApp válido para enviar.</span>{% endif %} <a href="/os/{{o.id}}/edit">Editar</a><p><b>Interno:</b> R$ {{o.total}} total | R$ {{paid(o)}} recebido | R$ {{o.total-paid(o)}} restante</p><form method="post" action="/os/{{o.id}}/pay"><input type="hidden" name="csrf" value="{{csrf}}"><input name="amount" type="number" min=".01" step=".01" placeholder="Novo pagamento"><button>Registrar</button></form></div>''',o=o,s=s,pct=pct,paid=paid,pieces=pieces,category_totals=category_totals,whatsapp_url=whatsapp_url,show_store_logo=bool(s and s.logo and s.logo!=general_logo),size_options=SIZE_OPTIONS,art_models=order_art_models(o),local_order_date=local_order_date,delivery=delivery_date(o.delivery))
+<div class="no-print" style="margin-top:20px"><button onclick="window.print()">Imprimir / PDF</button> {% if whatsapp_url %}<a class="os-whatsapp" href="{{whatsapp_url}}" target="_blank" rel="noopener noreferrer">Enviar WhatsApp</a>{% else %}<span>Cadastre um WhatsApp válido para enviar.</span>{% endif %} <a href="/os/{{o.id}}/edit">Editar</a><p><b>Interno:</b> R$ {{o.total}} total | R$ {{paid(o)}} recebido | R$ {{o.total-paid(o)}} restante</p><form method="post" action="/os/{{o.id}}/pay"><input type="hidden" name="csrf" value="{{csrf}}"><input name="amount" type="number" min=".01" step=".01" placeholder="Novo pagamento"><button>Registrar</button></form></div>''',o=o,s=s,pct=pct,paid=paid,pieces=pieces,category_totals=category_totals,whatsapp_url=whatsapp_url,show_store_logo=bool(s and s.logo and s.logo!=general_logo),size_options=SIZE_OPTIONS,art_models=art_models,print_expand=print_expand,local_order_date=local_order_date,delivery=delivery_date(o.delivery))
 
 @app.route('/os/<int:id>/pay',methods=['POST'])
 def pay(id):
