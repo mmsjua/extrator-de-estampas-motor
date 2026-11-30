@@ -29,6 +29,10 @@ class UserStoreBlock(db.Model):
  __table_args__=(db.UniqueConstraint('user_id','store_id'),)
 class Order(db.Model):
  id=db.Column(db.Integer,primary_key=True);store_id=db.Column(db.Integer);attendant=db.Column(db.String(100));client=db.Column(db.String(100));phone=db.Column(db.String(30));created=db.Column(db.DateTime,default=datetime.utcnow);delivery=db.Column(db.String(20));product=db.Column(db.String(40));collar=db.Column(db.String(40));sleeve=db.Column(db.String(30));sizes=db.Column(db.Text);notes=db.Column(db.Text);art=db.Column(db.Text);total=db.Column(db.Numeric(12,2));method=db.Column(db.String(30))
+class OrderFormOptions(db.Model):
+ field=db.Column(db.String(20),primary_key=True)
+ options=db.Column(db.JSON,nullable=False)
+
 class OrderPieces(db.Model):
  order_id=db.Column(db.Integer,db.ForeignKey('order.id'),primary_key=True)
  pieces=db.Column(db.JSON,nullable=False)
@@ -408,11 +412,11 @@ FORM='''<form method="post" enctype="multipart/form-data"><input type="hidden" n
 <button type="button" id="add-piece">+ Adicionar peça</button>
 <input type="hidden" name="pieces" id="pieces-data">
 </section>
-<template id="piece-template"><fieldset style="margin:12px 0;padding:12px;border:1px solid #648b4a;border-radius:8px">
+<datalist id="fabric-options">{% for value in fabrics %}<option value="{{value}}"></option>{% endfor %}</datalist><template id="piece-template"><fieldset style="margin:12px 0;padding:12px;border:1px solid #648b4a;border-radius:8px">
 <legend></legend><div class="grid">
 <label>Peça<select data-field="kind">{% for value in kinds %}<option>{{value}}</option>{% endfor %}</select></label>
 <label>Confecção<select data-field="product"><option value="">Selecione</option>{% for value in products %}<option>{{value}}</option>{% endfor %}</select></label>
-<label data-shirt>Gola<select data-field="collar"><option value="">Selecione</option>{% for value in collars %}<option>{{value}}</option>{% endfor %}</select></label>
+<label>Tecido<input data-field="fabric" list="fabric-options" maxlength="80" placeholder="Digite o tecido"></label><label data-shirt>Gola<select data-field="collar"><option value="">Selecione</option>{% for value in collars %}<option>{{value}}</option>{% endfor %}</select></label>
 <label data-shirt>Manga<select data-field="sleeve"><option value="">Selecione</option>{% for value in sleeves %}<option>{{value}}</option>{% endfor %}</select></label>
 </div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(64px,1fr));gap:8px;margin:8px 0">
 {% for size in size_options %}<label>{{size}}<input type="number" data-size="{{size}}" min="0" max="999999" step="1" placeholder="Qtd."></label>{% endfor %}
@@ -432,7 +436,7 @@ FORM='''<form method="post" enctype="multipart/form-data"><input type="hidden" n
 <img alt="" style="display:block;width:100%;height:190px;object-fit:contain;background:#f7faf4;border-radius:5px">
 <label>Nome do modelo<input maxlength="80" placeholder="Ex.: Gola careca — frente"></label>
 <button type="button">Remover imagem</button></div></template>
-</section><label>Observações<textarea name="notes" style="width:100%">{{o.notes if o else ''}}</textarea></label><div class="grid"><label>Valor total<input name="total" type="number" step=".01" min="0" value="{{o.total if o else ''}}" required></label><label>Pagamento recebido agora<input name="entry" type="number" step=".01" min="0" value="0"></label><label>Forma de pagamento<select name="method"><option>Pix</option><option>Dinheiro</option><option>Cartão</option></select></label></div><button>Salvar</button></form><script>
+</section><label>Observações<textarea name="notes" style="width:100%">{{o.notes if o else ''}}</textarea></label><div class="grid"><label>Valor total<input name="total" type="number" step=".01" min="0" value="{{o.total if o else ''}}" required></label><label>Pagamento recebido agora<input name="entry" type="number" step=".01" min="0" value="0"></label><label>Forma de pagamento<select name="method"><option value="">Selecione</option>{% for method in methods %}<option {% if o and o.method==method %}selected{% endif %}>{{method}}</option>{% endfor %}</select></label></div><button>Salvar</button></form><script>
 const piecesList = document.getElementById('pieces');
 const pieceTemplate = document.getElementById('piece-template');
 function numberPieces() {
@@ -445,7 +449,7 @@ function addPiece(piece = {}) {
   const row = pieceTemplate.content.firstElementChild.cloneNode(true);
   const fields = Object.fromEntries([...row.querySelectorAll('[data-field]')].map(input => [input.dataset.field, input]));
   for (const [key, input] of Object.entries(fields)) {
-    input.value = piece[key] || (key === 'kind' ? 'Camisa' : '');
+    input.value = piece[key] || (key === 'kind' ? input.options[0]?.value || '' : '');
   }
   row.querySelector('[data-legacy]').hidden = !piece.legacy;
   for (const input of row.querySelectorAll('[data-size]')) {
@@ -453,7 +457,7 @@ function addPiece(piece = {}) {
   }
   const updateOptions = () => {
     for (const label of row.querySelectorAll('[data-shirt]')) {
-      label.hidden = !['Camisa', 'Jaleco'].includes(fields.kind.value);
+      label.hidden = ['Short', 'Painel', 'Calça'].includes(fields.kind.value) && !piece.collar && !piece.sleeve;
       label.querySelector('select').disabled = label.hidden;
     }
   };
@@ -565,6 +569,31 @@ COLLARS=('Careca','Polo','V')
 SLEEVES=('Curta','Longa')
 SIZE_OPTIONS=('2','4','6','8','10','12','14','16','P','M','G','GG','EX')
 
+ORDER_FORM_FIELDS={
+ 'kind':('Tipos de peça',PIECE_KINDS,40),
+ 'product':('Tipos de confecção',PRODUCTS,40),
+ 'collar':('Golas',COLLARS,40),
+ 'sleeve':('Mangas',SLEEVES,30),
+ 'size':('Tamanhos',SIZE_OPTIONS,16),
+ 'method':('Formas de pagamento',('Pix','Dinheiro','Cartão'),30),
+ 'fabric':('Tecidos',(),80),
+}
+
+def order_form_options(previous=(),method=None):
+ saved={record.field:record.options for record in OrderFormOptions.query.all()}
+ options={field:list(saved.get(field,default)) for field,(_,default,_) in ORDER_FORM_FIELDS.items()}
+ for piece in previous:
+  for field in ('kind','product','collar','sleeve'):
+   value=piece.get(field)
+   if value and value not in options[field]:options[field].append(value)
+  for size in piece['quantities']:
+   if size not in options['size']:options['size'].append(size)
+ if method and method not in options['method']:options['method'].append(method)
+ return options
+
+def ordered_sizes(quantities):
+ return dict.fromkeys((*SIZE_OPTIONS,*quantities))
+
 def order_pieces(o):
  if o is None:return []
  record=db.session.get(OrderPieces,o.id)
@@ -580,21 +609,23 @@ def order_pieces(o):
  return [dict(kind='Camisa',product=o.product or '',collar=o.collar or '',
               sleeve=o.sleeve or '',quantities=quantities,legacy=' | '.join(legacy))]
 
-def submitted_pieces(raw):
+def submitted_pieces(raw,options):
  try:pieces=json.loads(raw)
  except (ValueError,TypeError):abort(400)
  if not isinstance(pieces,list) or not pieces or len(pieces)>100:abort(400)
  result=[]
  for piece in pieces:
-  if not isinstance(piece,dict) or piece.get('kind') not in PIECE_KINDS:abort(400)
+  if not isinstance(piece,dict) or piece.get('kind') not in options['kind']:abort(400)
   quantities=piece.get('quantities')
-  if not isinstance(quantities,dict) or any(size not in SIZE_OPTIONS or type(qty) is not int or not 1<=qty<=999999 for size,qty in quantities.items()):abort(400)
+  if not isinstance(quantities,dict) or any(size not in options['size'] or type(qty) is not int or not 1<=qty<=999999 for size,qty in quantities.items()):abort(400)
   clean={'kind':piece['kind'],'quantities':quantities}
-  for field,options in (('product',PRODUCTS),('collar',COLLARS),('sleeve',SLEEVES)):
+  for field in ('product','collar','sleeve'):
    value=piece.get(field,'')
-   if value and value not in options:abort(400)
+   if value and value not in options[field]:abort(400)
    clean[field]=value
-  if clean['kind'] not in ('Camisa','Jaleco'):clean.update(collar='',sleeve='')
+  fabric=piece.get('fabric','')
+  if not isinstance(fabric,str) or len(fabric)>80:abort(400)
+  clean['fabric']=fabric.strip()
   legacy=piece.get('legacy','')
   if not isinstance(legacy,str):abort(400)
   clean['legacy']=legacy
@@ -622,12 +653,17 @@ def submitted_art_models(raw,previous):
  return result
 
 def order_form(title,o=None):
- return page(title,FORM,o=o,pieces=order_pieces(o),kinds=PIECE_KINDS,products=PRODUCTS,
-             collars=COLLARS,sleeves=SLEEVES,size_options=SIZE_OPTIONS,art_models=order_art_models(o))
+ pieces=order_pieces(o)
+ options=order_form_options(pieces,o.method if o else None)
+ return page(title,FORM,o=o,pieces=pieces,kinds=options['kind'],products=options['product'],
+             collars=options['collar'],sleeves=options['sleeve'],size_options=options['size'],
+             methods=options['method'],fabrics=options['fabric'],art_models=order_art_models(o))
 
 def save(o):
  f=request.form
- pieces=submitted_pieces(f.get('pieces'))
+ options=order_form_options(order_pieces(o) if o.id is not None else (),o.method)
+ pieces=submitted_pieces(f.get('pieces'),options)
+ if f.get('method') and f['method'] not in options['method']:abort(400)
  for k in ('attendant','client','phone','delivery','notes','method'):setattr(o,k,f.get(k,''))
  o.product,o.collar,o.sleeve=(pieces[0][k] for k in ('product','collar','sleeve'))
  o.sizes=' | '.join(filter(None,[*(f'{size}: {qty}' for size,qty in pieces[0]['quantities'].items()),pieces[0]['legacy']]))
@@ -756,7 +792,8 @@ def detail(id):
 {% for piece in pieces %}
 <div class="os-field" style="break-inside:avoid"><b>{{piece.kind}}{% if piece.collar %} · Gola {{piece.collar|lower}}{% endif %}{% if piece.sleeve %} · Manga {{piece.sleeve|lower}}{% endif %}</b>
 {% if piece.product %} · {{piece.product}}{% endif %}
-{% if piece.quantities %}<span class="os-piece-total"><b>{{piece.quantities.values()|sum}} un.</b></span><div class="os-piece-sizes">{% for size in size_options if size in piece.quantities %}<span class="os-size-pair"><span class="os-size-label">{{size}}</span><strong>{{piece.quantities[size]}}</strong></span>{% endfor %}</div>{% endif %}
+{% if piece.fabric %}<div><b>Tecido:</b> {{piece.fabric}}</div>{% endif %}
+{% if piece.quantities %}<span class="os-piece-total"><b>{{piece.quantities.values()|sum}} un.</b></span><div class="os-piece-sizes">{% for size in ordered_sizes(piece.quantities) if size in piece.quantities %}<span class="os-size-pair"><span class="os-size-label">{{size}}</span><strong>{{piece.quantities[size]}}</strong></span>{% endfor %}</div>{% endif %}
 {% if piece.legacy %}<div>{{piece.legacy}}</div>{% endif %}</div>
 {% endfor %}
 {% if category_totals %}
@@ -887,7 +924,7 @@ shareForm.addEventListener('submit', async event => {
 {% if can_delete %}<form method="post" action="/os/{{o.id}}/excluir" style="display:inline-block;margin-left:10px" onsubmit="return window.confirm('Mover este pedido para a lixeira?')">
 <input type="hidden" name="csrf" value="{{csrf}}">
 <button type="submit" style="background:#702a2a;color:white">Excluir pedido</button>
-</form>{% endif %}<p><b>Interno:</b> R$ {{o.total}} total | R$ {{paid(o)}} recebido | R$ {{o.total-paid(o)}} restante</p><form method="post" action="/os/{{o.id}}/pay"><input type="hidden" name="csrf" value="{{csrf}}"><input name="amount" type="number" min=".01" step=".01" placeholder="Novo pagamento"><button>Registrar</button></form></div>''',o=o,s=s,pct=pct,paid=paid,pieces=pieces,category_totals=category_totals,whatsapp_url=whatsapp_url,can_delete=o.store_id==selected_store(),show_store_logo=bool(s and s.logo and s.logo!=general_logo),size_options=SIZE_OPTIONS,art_models=art_models,print_expand=print_expand,local_order_date=local_order_date,delivery=delivery_date(o.delivery))
+</form>{% endif %}<p><b>Interno:</b> R$ {{o.total}} total | R$ {{paid(o)}} recebido | R$ {{o.total-paid(o)}} restante</p><form method="post" action="/os/{{o.id}}/pay"><input type="hidden" name="csrf" value="{{csrf}}"><input name="amount" type="number" min=".01" step=".01" placeholder="Novo pagamento"><button>Registrar</button></form></div>''',o=o,s=s,pct=pct,paid=paid,pieces=pieces,category_totals=category_totals,whatsapp_url=whatsapp_url,can_delete=o.store_id==selected_store(),show_store_logo=bool(s and s.logo and s.logo!=general_logo),ordered_sizes=ordered_sizes,art_models=art_models,print_expand=print_expand,local_order_date=local_order_date,delivery=delivery_date(o.delivery))
 
 @app.route('/os/<int:id>/arquivo/<audience>/<format_name>')
 def download_order_file(id,audience,format_name):
@@ -903,7 +940,8 @@ def download_order_file(id,audience,format_name):
  for piece in order_pieces(order):
   label=' · '.join(filter(None,(piece['kind'],piece.get('collar'),piece.get('sleeve'),piece.get('product'))))
   quantities=piece['quantities']
-  sizes='  |  '.join(f'{size}: {quantities[size]}' for size in SIZE_OPTIONS if size in quantities)
+  sizes='  |  '.join(f'{size}: {quantities[size]}' for size in ordered_sizes(quantities) if size in quantities)
+  if piece.get('fabric'):label+=' · Tecido: '+piece['fabric']
   pieces.append((label,'  |  '.join(filter(None,(sizes,piece.get('legacy'))))))
   if quantities:totals[piece['kind']]=totals.get(piece['kind'],0)+sum(quantities.values())
  payment=[]
@@ -943,6 +981,42 @@ def finance():
  for s in stores:
   oo=order_query().filter_by(store_id=s.id).all();rows.append((s.name,sum((o.total for o in oo),Decimal(0)),sum((paid(o) for o in oo),Decimal(0))))
  return page('Balanço','''<table><tr><th>Loja</th><th>Total</th><th>Recebido</th><th>Restante</th></tr>{% for n,t,p in rows %}<tr><td>{{n}}</td><td>R$ {{t}}</td><td>R$ {{p}}</td><td>R$ {{t-p}}</td></tr>{% endfor %}</table>''',rows=rows)
+@app.route('/admin/formulario',methods=['GET','POST'])
+def manage_order_form():
+ if me().role!='admin':abort(403)
+ options=order_form_options()
+ if request.method=='POST':
+  field=request.form.get('field')
+  if field not in ORDER_FORM_FIELDS:abort(400)
+  label,_,max_length=ORDER_FORM_FIELDS[field]
+  values=options[field]
+  name=request.form.get('value','').strip()
+  action=request.form.get('action')
+  if action=='add' and name and len(name)<=max_length and all(name.casefold()!=v.casefold() for v in values):
+   values.append(name)
+  elif action=='remove' and name in values and (field!='kind' or len(values)>1):
+   values.remove(name)
+  else:
+   flash('Confira o nome da opção. O formulário precisa ter pelo menos um tipo de peça.','error')
+   return redirect('/admin/formulario#'+field,code=303)
+  db.session.merge(OrderFormOptions(field=field,options=values))
+  db.session.commit()
+  flash(f'{label}: opções atualizadas.','success')
+  return redirect('/admin/formulario#'+field,code=303)
+ return page('Opções do formulário de pedidos','''{% for category,message in messages %}<p role="{{'alert' if category=='error' else 'status'}}">{{message}}</p>{% endfor %}
+ <p>As alterações valem para novos pedidos. Os pedidos já salvos mantêm seus dados. O campo de tecido também aceita digitação livre.</p>
+ <div class="grid">{% for field,(label,default,max_length) in fields.items() %}
+ <section id="{{field}}"><h3>{{label}}</h3>
+ <form method="post">
+ <input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="field" value="{{field}}">
+ <label>Nova opção<input name="value" required maxlength="{{max_length}}"></label>
+ <button name="action" value="add">Adicionar</button></form>
+ {% if options[field] %}<form method="post" onsubmit="return confirm('Retirar esta opção dos novos pedidos?')">
+ <input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="field" value="{{field}}">
+ <label>Opção cadastrada<select name="value">{% for option in options[field] %}<option>{{option}}</option>{% endfor %}</select></label>
+ <button name="action" value="remove">Retirar opção</button></form>{% endif %}
+ </section>{% endfor %}</div>''',fields=ORDER_FORM_FIELDS,options=options,messages=get_flashed_messages(with_categories=True))
+
 @app.route('/admin',methods=['GET','POST'])
 def admin():
  if me().role!='admin':abort(403)
@@ -972,7 +1046,7 @@ def admin():
    db.session.add(User(name=f['name'],password=generate_password_hash(f['password']),store_id=int(f['store'])))
   db.session.commit();return redirect('/admin')
  recovery_users=[(u.id,u.name,(RecoveryEmail.query.filter_by(user_id=u.id).first().email if RecoveryEmail.query.filter_by(user_id=u.id).first() else '')) for u in User.query.order_by(User.name).all()]
- return page('Administração','''<h3>E-mails para recuperação de senha</h3><p>O envio utiliza SMTP_HOST, SMTP_PORT, SMTP_FROM, SMTP_USER e SMTP_PASSWORD configurados no servidor.</p>{% for uid,name,email in recovery_users %}<form method="post" class="grid" style="align-items:end"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="recovery_email"><input type="hidden" name="user_id" value="{{uid}}"><label>{{name}}<input type="email" name="email" value="{{email}}" placeholder="E-mail de recuperação"></label><button>Salvar e-mail</button></form>{% endfor %}<hr><div class="grid no-print" style="margin-bottom:20px"><a href="/stores" style="padding:16px;border:1px solid #648b4a;border-radius:12px">🏬 Lojas e acessos</a><a href="/reports?period=day&store=all" style="padding:16px;border:1px solid #648b4a;border-radius:12px">📊 Relatórios de todas as lojas</a></div><h3>Cadastrar loja</h3><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="store"><input name="name" placeholder="Nome da loja"><button>Cadastrar</button></form><h3>Login de filial</h3><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="user"><input name="name" placeholder="Login"><input name="password" type="password" minlength="3" placeholder="Senha 3+ caracteres" required><select name="store">{% for s in stores %}<option value="{{s.id}}">{{s.name}}</option>{% endfor %}</select><button>Criar</button></form><h3>Permissões de acesso às lojas</h3><p>Todos os usuários têm acesso por padrão. O Master pode restringir cada loja.</p><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="permission"><select name="user">{% for u in users if u.role!='admin' %}<option value="{{u.id}}">{{u.name}}</option>{% endfor %}</select><select name="store">{% for s in stores %}<option value="{{s.id}}">{{s.name}}</option>{% endfor %}</select><select name="allow"><option value="no">Bloquear acesso</option><option value="yes">Liberar acesso</option></select><button>Aplicar</button></form><h3>Bloqueios atuais</h3>{% for b in blocks %}<p>{{user_names.get(b.user_id,'Usuário')}} — {{store_names.get(b.store_id,'Loja')}} (bloqueado)</p>{% endfor %}<section id="logomarca"><h3>Logomarcas</h3><p><a href="/logomarca">Gerenciar a logo geral e as logos das lojas</a></p></section>''',stores=Store.query.all(),users=User.query.all(),blocks=UserStoreBlock.query.all(),user_names={u.id:u.name for u in User.query.all()},store_names={x.id:x.name for x in Store.query.all()},recovery_users=recovery_users)
+ return page('Administração','''<p><a href="/admin/formulario">Gerenciar opções do formulário de pedidos</a></p><h3>E-mails para recuperação de senha</h3><p>O envio utiliza SMTP_HOST, SMTP_PORT, SMTP_FROM, SMTP_USER e SMTP_PASSWORD configurados no servidor.</p>{% for uid,name,email in recovery_users %}<form method="post" class="grid" style="align-items:end"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="recovery_email"><input type="hidden" name="user_id" value="{{uid}}"><label>{{name}}<input type="email" name="email" value="{{email}}" placeholder="E-mail de recuperação"></label><button>Salvar e-mail</button></form>{% endfor %}<hr><div class="grid no-print" style="margin-bottom:20px"><a href="/stores" style="padding:16px;border:1px solid #648b4a;border-radius:12px">🏬 Lojas e acessos</a><a href="/reports?period=day&store=all" style="padding:16px;border:1px solid #648b4a;border-radius:12px">📊 Relatórios de todas as lojas</a></div><h3>Cadastrar loja</h3><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="store"><input name="name" placeholder="Nome da loja"><button>Cadastrar</button></form><h3>Login de filial</h3><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="user"><input name="name" placeholder="Login"><input name="password" type="password" minlength="3" placeholder="Senha 3+ caracteres" required><select name="store">{% for s in stores %}<option value="{{s.id}}">{{s.name}}</option>{% endfor %}</select><button>Criar</button></form><h3>Permissões de acesso às lojas</h3><p>Todos os usuários têm acesso por padrão. O Master pode restringir cada loja.</p><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="permission"><select name="user">{% for u in users if u.role!='admin' %}<option value="{{u.id}}">{{u.name}}</option>{% endfor %}</select><select name="store">{% for s in stores %}<option value="{{s.id}}">{{s.name}}</option>{% endfor %}</select><select name="allow"><option value="no">Bloquear acesso</option><option value="yes">Liberar acesso</option></select><button>Aplicar</button></form><h3>Bloqueios atuais</h3>{% for b in blocks %}<p>{{user_names.get(b.user_id,'Usuário')}} — {{store_names.get(b.store_id,'Loja')}} (bloqueado)</p>{% endfor %}<section id="logomarca"><h3>Logomarcas</h3><p><a href="/logomarca">Gerenciar a logo geral e as logos das lojas</a></p></section>''',stores=Store.query.all(),users=User.query.all(),blocks=UserStoreBlock.query.all(),user_names={u.id:u.name for u in User.query.all()},store_names={x.id:x.name for x in Store.query.all()},recovery_users=recovery_users)
 
 @app.route('/logomarca',methods=['GET','POST'])
 def manage_logos():
