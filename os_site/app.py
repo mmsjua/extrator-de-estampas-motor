@@ -9,7 +9,7 @@ app.secret_key=os.environ['SECRET_KEY']
 url=os.environ.get('DATABASE_URL','sqlite:////tmp/sistema-os-demo.db')
 if url.startswith('postgres://'):url='postgresql+psycopg://'+url[11:]
 if url.startswith('postgresql://'):url='postgresql+psycopg://'+url[13:]
-app.config.update(SQLALCHEMY_DATABASE_URI=url,SQLALCHEMY_TRACK_MODIFICATIONS=False,SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SECURE=True,SESSION_COOKIE_SAMESITE='Lax',MAX_CONTENT_LENGTH=7000000)
+app.config.update(SQLALCHEMY_DATABASE_URI=url,SQLALCHEMY_TRACK_MODIFICATIONS=False,SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SECURE=True,SESSION_COOKIE_SAMESITE='Lax',MAX_CONTENT_LENGTH=7000000,MAX_FORM_MEMORY_SIZE=7000000)
 db=SQLAlchemy(app)
 class Store(db.Model):
  id=db.Column(db.Integer,primary_key=True);name=db.Column(db.String(100));logo=db.Column(db.Text)
@@ -235,7 +235,7 @@ def logout():session.clear();return redirect('/login')
 def home():
  orders=visible_orders().order_by(Order.id.desc()).limit(100).all()
  return page('Pedidos','''<p><b>Loja atual: {{store_name}}</b></p><div class="no-print" style="display:flex;flex-wrap:wrap;gap:12px;margin:14px 0"><a href="/stores" style="display:inline-block;background:#145bb2;color:#fff;padding:13px 18px;border-radius:7px;font-weight:bold;text-decoration:none">🏬 Outras Lojas — Ver pedidos de outra loja</a><a href="/new" style="padding:13px 8px">+ Abrir pedido</a></div><table><tr><th>OS</th><th>Cliente</th><th>Pagamento</th></tr>{% for o in orders %}<tr><td><a href="/os/{{o.id}}">{{'%06d'|format(o.id)}}</a></td><td>{{o.client}}</td><td>{{pct(o)}}% pago</td></tr>{% endfor %}</table>''',orders=orders,pct=pct,store_name=(db.session.get(Store,selected_store()).name if selected_store() else 'Sem acesso'))
-FORM='''<form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><div class="grid"><label>Atendente<input name="attendant" value="{{o.attendant if o else ''}}" required></label><label>Cliente<input name="client" value="{{o.client if o else ''}}" required></label><label>WhatsApp<input name="phone" value="{{o.phone if o else ''}}"></label><label>Data de entrega<input type="date" name="delivery" value="{{o.delivery if o else ''}}"></label></div><section aria-labelledby="pieces-title" style="margin:16px 0">
+FORM='''<form method="post" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{csrf}}"><div class="grid"><label>Atendente<input name="attendant" value="{{o.attendant if o else ''}}" required></label><label>Cliente<input name="client" value="{{o.client if o else ''}}" required></label><label>WhatsApp<input name="phone" value="{{o.phone if o else ''}}"></label><label>Data de entrega<input type="date" name="delivery" value="{{o.delivery if o else ''}}"></label></div><section aria-labelledby="pieces-title" style="margin:16px 0">
 <h3 id="pieces-title">Peças do pedido</h3>
 <p>Adicione uma peça para cada modelo e preencha as quantidades pedidas.</p>
 <div id="pieces"></div>
@@ -252,7 +252,21 @@ FORM='''<form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><d
 {% for size in size_options %}<label>{{size}}<input type="number" data-size="{{size}}" min="0" max="999999" step="1" placeholder="Qtd."></label>{% endfor %}
 </div><label data-legacy hidden>Quantidades do pedido antigo<textarea data-field="legacy"></textarea></label>
 <button type="button" data-remove>Remover peça</button></fieldset></template>
-<label><b>ARTE — espaço ampliado</b> (Ctrl+V ou escolher arquivo)<input type="file" id="file" accept="image/*"></label><div class="art" id="area" tabindex="0"><img id="img" src="{{o.art if o and o.art else ''}}"></div><input type="hidden" name="art" id="art" value="{{o.art if o and o.art else ''}}"><label>Observações<textarea name="notes" style="width:100%">{{o.notes if o else ''}}</textarea></label><div class="grid"><label>Valor total<input name="total" type="number" step=".01" min="0" value="{{o.total if o else ''}}" required></label><label>Pagamento recebido agora<input name="entry" type="number" step=".01" min="0" value="0"></label><label>Forma de pagamento<select name="method"><option>Pix</option><option>Dinheiro</option><option>Cartão</option></select></label></div><button>Salvar</button></form><script>
+<section aria-labelledby="art-title">
+<h3 id="art-title">Artes e modelos</h3>
+<p>Selecione várias imagens ou clique na área abaixo e cole com Ctrl+V.</p>
+<label>Adicionar imagens<input type="file" id="art-files" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp" multiple></label>
+<div id="art-area" tabindex="0" aria-label="Área para colar imagens" style="padding:12px;border:1px dashed #648b4a;border-radius:8px">
+<div id="art-previews" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:12px"></div>
+<p id="art-empty">Nenhum modelo anexado.</p>
+</div>
+<p id="art-feedback" role="status" aria-live="polite"></p>
+<input type="hidden" name="art_models" id="art-models">
+<template id="art-template"><div style="padding:10px;border:1px solid #4a6049;border-radius:8px">
+<img alt="" style="display:block;width:100%;height:190px;object-fit:contain;background:#f7faf4;border-radius:5px">
+<label>Nome do modelo<input maxlength="80" placeholder="Ex.: Gola careca — frente"></label>
+<button type="button">Remover imagem</button></div></template>
+</section><label>Observações<textarea name="notes" style="width:100%">{{o.notes if o else ''}}</textarea></label><div class="grid"><label>Valor total<input name="total" type="number" step=".01" min="0" value="{{o.total if o else ''}}" required></label><label>Pagamento recebido agora<input name="entry" type="number" step=".01" min="0" value="0"></label><label>Forma de pagamento<select name="method"><option>Pix</option><option>Dinheiro</option><option>Cartão</option></select></label></div><button>Salvar</button></form><script>
 const piecesList = document.getElementById('pieces');
 const pieceTemplate = document.getElementById('piece-template');
 function numberPieces() {
@@ -293,7 +307,92 @@ piecesList.closest('form').addEventListener('submit', () => {
     quantities: Object.fromEntries([...row.querySelectorAll('[data-size]')].filter(input => Number(input.value) > 0).map(input => [input.dataset.size, Number(input.value)]))
   })));
 });
-function add(f){if(!f||!f.type.startsWith('image/'))return;let r=new FileReader;r.onload=()=>{document.getElementById('img').src=r.result;document.getElementById('art').value=r.result};r.readAsDataURL(f)}document.getElementById('file').onchange=e=>add(e.target.files[0]);document.getElementById('area').addEventListener('paste',e=>{for(let i of e.clipboardData.items)if(i.type.startsWith('image/')){add(i.getAsFile());e.preventDefault();break}});</script>'''
+
+const artModels = {{art_models|tojson}};
+const artFiles = document.getElementById('art-files');
+const artArea = document.getElementById('art-area');
+const artPreviews = document.getElementById('art-previews');
+const artFeedback = document.getElementById('art-feedback');
+let readingArt = false;
+
+function renderArtModels() {
+  artPreviews.replaceChildren();
+  document.getElementById('art-empty').hidden = artModels.length > 0;
+  artModels.forEach((model, index) => {
+    const card = document.getElementById('art-template').content.firstElementChild.cloneNode(true);
+    const image = card.querySelector('img');
+    const name = card.querySelector('input');
+    const remove = card.querySelector('button');
+    image.src = model.image;
+    image.alt = model.name || 'Modelo ' + (index + 1);
+    name.value = model.name;
+    name.addEventListener('input', () => { model.name = name.value; });
+    remove.addEventListener('click', () => {
+      artModels.splice(index, 1);
+      artFeedback.textContent = 'Imagem removida.';
+      renderArtModels();
+    });
+    artPreviews.append(card);
+  });
+}
+
+async function addArtFiles(files) {
+  if (readingArt) return;
+  readingArt = true;
+  artFiles.disabled = true;
+  artFeedback.textContent = 'Carregando imagens…';
+  let skipped = 0;
+  try {
+    for (const file of files) {
+      if (!['image/png','image/jpeg','image/webp','image/gif','image/bmp'].includes(file.type) || artModels.length >= 12 || file.size > 4500000) {
+        skipped++;
+        continue;
+      }
+      try {
+        const image = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = reject;
+          reader.readAsDataURL(file);
+        });
+        if (image.length + artModels.reduce((total, model) => total + model.image.length, 0) > 6000000) {
+          skipped++;
+          continue;
+        }
+        artModels.push({name: file.name.replace(/[.][^.]+$/, '').slice(0, 80), image});
+      } catch {
+        skipped++;
+      }
+    }
+    renderArtModels();
+    artFeedback.textContent = skipped ? 'Algumas imagens não couberam ou têm formato incompatível. Use até 12 imagens e reduza o tamanho dos arquivos.' : 'Imagens adicionadas.';
+  } finally {
+    readingArt = false;
+    artFiles.disabled = false;
+  }
+}
+artFiles.addEventListener('change', () => {
+  const files = [...artFiles.files];
+  artFiles.value = '';
+  addArtFiles(files);
+});
+artArea.addEventListener('paste', event => {
+  const files = [...event.clipboardData.files];
+  if (files.length) {
+    event.preventDefault();
+    addArtFiles(files);
+  }
+});
+artArea.closest('form').addEventListener('submit', event => {
+  if (readingArt) {
+    event.preventDefault();
+    artFeedback.textContent = 'Aguarde o carregamento das imagens antes de salvar.';
+    return;
+  }
+  document.getElementById('art-models').value = JSON.stringify(artModels);
+});
+renderArtModels();
+</script>'''
 PIECE_KINDS=('Camisa','Short','Painel','Jaleco','Calça')
 PRODUCTS=('Sublimação','Bordado','Serigrafia')
 COLLARS=('Careca','Polo','V')
@@ -336,9 +435,29 @@ def submitted_pieces(raw):
   result.append(clean)
  return result
 
+def order_art_models(o):
+ if not o or not o.art:return []
+ if o.art.startswith('data:image/'):return [{'name':'','image':o.art}]
+ return json.loads(o.art)
+
+def submitted_art_models(raw,previous):
+ try:models=json.loads(raw)
+ except (ValueError,TypeError):abort(400)
+ if not isinstance(models,list) or len(models)>12:abort(400)
+ previous_images={model['image'] for model in previous}
+ result=[]
+ for model in models:
+  if not isinstance(model,dict):abort(400)
+  name,image=model.get('name'),model.get('image')
+  if not isinstance(name,str) or len(name)>80 or not isinstance(image,str) or len(image)>6000000:abort(400)
+  if image not in previous_images and not re.fullmatch(r'data:image/(?:png|jpeg|webp|gif|bmp);base64,[A-Za-z0-9+/]+={0,2}',image):abort(400)
+  result.append({'name':name.strip(),'image':image})
+ if sum(len(model['image']) for model in result)>6000000:abort(400)
+ return result
+
 def order_form(title,o=None):
  return page(title,FORM,o=o,pieces=order_pieces(o),kinds=PIECE_KINDS,products=PRODUCTS,
-             collars=COLLARS,sleeves=SLEEVES,size_options=SIZE_OPTIONS)
+             collars=COLLARS,sleeves=SLEEVES,size_options=SIZE_OPTIONS,art_models=order_art_models(o))
 
 def save(o):
  f=request.form
@@ -346,7 +465,11 @@ def save(o):
  for k in ('attendant','client','phone','delivery','notes','method'):setattr(o,k,f.get(k,''))
  o.product,o.collar,o.sleeve=(pieces[0][k] for k in ('product','collar','sleeve'))
  o.sizes=' | '.join(filter(None,[*(f'{size}: {qty}' for size,qty in pieces[0]['quantities'].items()),pieces[0]['legacy']]))
- if f.get('art','').startswith('data:image/') and len(f['art'])<5000000:o.art=f['art']
+ if 'art_models' in f:
+  models=submitted_art_models(f['art_models'],order_art_models(o))
+  o.art=json.dumps(models,ensure_ascii=False) if models else ''
+ elif f.get('art','').startswith('data:image/') and len(f['art'])<5000000:
+  o.art=f['art']
  try:total=Decimal(f.get('total') or 0);entry=Decimal(f.get('entry') or 0)
  except:abort(400)
  if total<0 or entry<0 or entry>total-paid(o):abort(400)
@@ -376,27 +499,50 @@ def detail(id):
  if not access(o):abort(403)
  s=db.session.get(Store,o.store_id)
  return page('OS %06d'%id,'''<style>
-.os-sheet{font:12px Arial,sans-serif;color:#273849;background:white;max-width:794px;margin:auto}.os-sheet *{box-sizing:border-box}
-.os-top{display:flex;justify-content:space-between;align-items:start;border-bottom:5px solid #728a98;padding-bottom:12px}
-.os-top h1{font-size:29px;margin:0;color:#5b707b;letter-spacing:.5px}.os-sub{color:#687b85}.os-number{border:1px solid #cad5da;padding:13px;min-width:130px;text-align:center}
-.os-fields{display:grid;grid-template-columns:1fr 1fr;border:1px solid #cbd6dc;margin-top:9px}
-.os-field{padding:8px;border:1px solid #e2e8eb;min-height:28px}.os-field.wide{grid-column:span 2}
-.os-bar{background:#8198a4;color:white;font-weight:bold;padding:6px 9px;text-transform:uppercase;letter-spacing:.4px}
-.os-main{display:grid;grid-template-columns:2fr 1fr;gap:10px;margin-top:12px}
-.os-art{height:420px;border:1px solid #cbd6dc;display:flex;align-items:center;justify-content:center;overflow:hidden}
-.os-art img{max-width:100%;max-height:100%;object-fit:contain}
-.os-choices{border:1px solid #cbd6dc;padding:10px;min-height:398px;line-height:1.8}
-.os-choices b{color:#526977}.os-choices p{margin:5px 0 11px}
-.os-section{margin-top:12px}.os-sizes{border:1px solid #cbd6dc;padding:12px;min-height:85px;white-space:pre-wrap}
-.os-notes{border:1px solid #cbd6dc;padding:10px;min-height:45px;white-space:pre-wrap}
+.os-sheet{--ink:#18211a;--accent:#a6ed50;--line:#d7e1d4;--soft:#f6faf3;font:12px Arial,sans-serif;color:var(--ink);background:#fff;max-width:794px;margin:auto;padding:22px;border:1px solid var(--line);border-radius:12px;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+.os-sheet *{box-sizing:border-box}
+.os-top{display:flex;justify-content:space-between;align-items:start;gap:12px;border-bottom:1px solid var(--line);padding-bottom:14px}
+.os-top h1{font-size:29px;margin:0;color:var(--ink);letter-spacing:.2px}
+.os-top h1::before{content:"";display:block;width:40px;border-top:4px solid var(--accent);margin-bottom:8px}
+.os-sub{color:#506351;margin-top:4px}.os-number{border:1px solid var(--line);border-top:3px solid var(--accent);border-radius:5px;padding:9px 12px;min-width:95px;text-align:center}
+.os-number p{font-size:16px;margin:5px 0 0;font-weight:bold}
+.os-fields{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);margin-top:9px}
+.os-field{padding:8px;border-bottom:1px solid var(--line);min-width:0;overflow-wrap:anywhere}.os-field.wide{grid-column:span 2}
+.os-bar{border-left:4px solid var(--accent);border-bottom:1px solid var(--line);background:var(--soft);color:var(--ink);font-weight:bold;padding:7px 9px;letter-spacing:.4px}
+.os-gallery{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding-top:8px}
+.os-gallery.os-single{grid-template-columns:1fr}
+.os-model{margin:0;border:1px solid var(--line);border-radius:5px;overflow:hidden;break-inside:avoid}
+.os-model img{width:100%;height:230px;object-fit:contain;display:block;background:#fff}
+.os-single img{height:360px}
+.os-model figcaption{padding:6px 9px;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.os-section{margin-top:12px}.os-notes{border:1px solid var(--line);padding:9px;min-height:38px;white-space:pre-wrap}
 .os-logo{max-height:44px;max-width:160px;object-fit:contain}
-@media(max-width:650px){.os-sheet{min-width:550px}.os-main{grid-template-columns:2fr 1fr}}
-@media print{@page{size:A4 portrait;margin:8mm}html,body{width:100%;background:white}main{width:auto!important;box-shadow:none!important}.os-sheet{width:100%;max-width:none}.os-sheet{font-size:10px}.os-top h1{font-size:24px}.os-art{height:91mm}.os-choices{min-height:87mm}.os-sizes{min-height:19mm}.os-section{margin-top:8px}.os-bar{padding:4px 7px}.os-fields{margin-top:5px}.os-field{padding:5px;min-height:18px}.os-notes{min-height:14mm}.no-print{display:none!important}}
+@media(max-width:560px){.os-sheet{padding:12px}.os-top h1{font-size:21px}.os-gallery{grid-template-columns:1fr}.os-model img{height:200px}}
+@media print{
+ @page{size:A4 portrait;margin:8mm}
+ html,body{width:100%;background:#fff}
+ main{width:auto!important;box-shadow:none!important}
+ .os-sheet{width:100%;max-width:none;padding:0;border:0;font-size:10px}
+ .os-top h1{font-size:24px}
+ .os-gallery{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .os-gallery.os-single{grid-template-columns:1fr}
+ .os-model img{height:48mm}
+ .os-single img{height:88mm}
+ .os-section{margin-top:8px}
+ .os-bar{padding:4px 7px;break-after:avoid}
+ .os-fields{margin-top:5px}
+ .os-field{padding:5px}
+ .os-notes{min-height:12mm}
+ .no-print{display:none!important}
+}
 </style>
 <div class="os-sheet">
 <div class="os-top"><div>{% if s.logo %}<img class="os-logo" src="{{s.logo}}">{% endif %}<h1>ORDEM DE SERVIÇO</h1><div class="os-sub">Confecção e personalização</div></div><div class="os-number"><b>Nº DA OS</b><p>{{'%06d'|format(o.id)}}</p></div></div>
 <div class="os-fields"><div class="os-field wide"><b>Nome do cliente:</b> {{o.client}}</div><div class="os-field"><b>Telefone / WhatsApp:</b> {{o.phone}}</div><div class="os-field"><b>Atendente:</b> {{o.attendant}}</div><div class="os-field"><b>Data do pedido:</b> {{o.created.strftime('%d/%m/%Y') if o.created else ''}}</div><div class="os-field"><b>Data de entrega:</b> {{o.delivery}}</div></div>
-<div class="os-section"><div class="os-bar">ARTE</div><div class="os-art">{% if o.art %}<img src="{{o.art}}">{% endif %}</div></div>
+<div class="os-section"><div class="os-bar">ARTES E MODELOS</div>
+{% if art_models %}<div class="os-gallery{% if art_models|length == 1 %} os-single{% endif %}">
+{% for model in art_models %}<figure class="os-model"><img src="{{model.image}}" alt="{{model.name or ('Modelo ' ~ loop.index)}}"><figcaption>{{model.name or ('Modelo ' ~ loop.index)}}</figcaption></figure>{% endfor %}
+</div>{% else %}<div class="os-field">Nenhuma arte anexada.</div>{% endif %}</div>
 <div class="os-section"><div class="os-bar">PEÇAS E QUANTIDADES</div>
 {% for piece in pieces %}
 <div class="os-field" style="break-inside:avoid"><b>{{piece.kind}}{% if piece.collar %} · Gola {{piece.collar|lower}}{% endif %}{% if piece.sleeve %} · Manga {{piece.sleeve|lower}}{% endif %}</b>
@@ -407,7 +553,7 @@ def detail(id):
 <div class="os-section"><div class="os-bar">OBSERVAÇÕES</div><div class="os-notes">{{o.notes}}</div></div>
 <div class="os-section"><div class="os-bar">APROVAÇÃO E PAGAMENTO</div><div class="os-fields"><div class="os-field"><b>Aprovação da arte:</b> ( ) Sim ( ) Não</div><div class="os-field"><b>Pagamento:</b> {{pct(o)}}% recebido</div></div></div>
 </div>
-<div class="no-print" style="margin-top:20px"><button onclick="window.print()">Imprimir / PDF</button> <a href="/os/{{o.id}}/edit">Editar</a><p><b>Interno:</b> R$ {{o.total}} total | R$ {{paid(o)}} recebido | R$ {{o.total-paid(o)}} restante</p><form method="post" action="/os/{{o.id}}/pay"><input type="hidden" name="csrf" value="{{csrf}}"><input name="amount" type="number" min=".01" step=".01" placeholder="Novo pagamento"><button>Registrar</button></form></div>''',o=o,s=s,pct=pct,paid=paid,pieces=order_pieces(o),size_options=SIZE_OPTIONS)
+<div class="no-print" style="margin-top:20px"><button onclick="window.print()">Imprimir / PDF</button> <a href="/os/{{o.id}}/edit">Editar</a><p><b>Interno:</b> R$ {{o.total}} total | R$ {{paid(o)}} recebido | R$ {{o.total-paid(o)}} restante</p><form method="post" action="/os/{{o.id}}/pay"><input type="hidden" name="csrf" value="{{csrf}}"><input name="amount" type="number" min=".01" step=".01" placeholder="Novo pagamento"><button>Registrar</button></form></div>''',o=o,s=s,pct=pct,paid=paid,pieces=order_pieces(o),size_options=SIZE_OPTIONS,art_models=order_art_models(o))
 
 @app.route('/os/<int:id>/pay',methods=['POST'])
 def pay(id):
