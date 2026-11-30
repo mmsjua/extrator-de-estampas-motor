@@ -643,7 +643,8 @@ for (const group of document.querySelectorAll('[data-payments]')) {
 </script>'''
 PIECE_KINDS=('Camisa','Short','Painel','Jaleco','Calça')
 PRODUCTS=('Sublimação','Bordado','Serigrafia')
-COLLARS=('Careca','Polo','V')
+PADRE_COLLARS=('Padre','Padre com zíper')
+COLLARS=('Careca','Polo','V',*PADRE_COLLARS)
 SLEEVES=('Curta','Longa')
 SIZE_OPTIONS=('2','4','6','8','10','12','14','16','P','M','G','GG','EX')
 
@@ -666,6 +667,8 @@ ORDER_FORM_FIELDS={
 
 def order_form_options(previous=(),method=None):
  saved={record.field:record.options for record in OrderFormOptions.query.all()}
+ if 'collar_v2' in saved:saved['collar']=saved['collar_v2']
+ elif 'collar' in saved:saved['collar']=list(dict.fromkeys((*saved['collar'],*PADRE_COLLARS)))
  options={field:list(saved.get(field,default)) for field,(_,default,_) in ORDER_FORM_FIELDS.items()}
  if 'Babylook' in options['shirt_size']:
   sizes=options['shirt_size']
@@ -1115,7 +1118,7 @@ def manage_order_form():
   else:
    flash('Confira o nome da opção. O formulário precisa ter pelo menos um tipo de peça.','error')
    return redirect('/admin/formulario#'+field,code=303)
-  db.session.merge(OrderFormOptions(field=field,options=values))
+  db.session.merge(OrderFormOptions(field='collar_v2' if field=='collar' else field,options=values))
   db.session.commit()
   flash(f'{label}: opções atualizadas.','success')
   return redirect('/admin/formulario#'+field,code=303)
