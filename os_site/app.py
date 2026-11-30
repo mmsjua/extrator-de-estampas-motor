@@ -2,7 +2,7 @@ import base64, json, os, re
 from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 from decimal import Decimal
-from flask import Flask,request,redirect,session,render_template_string,abort,flash,get_flashed_messages
+from flask import Flask,request,redirect,session,render_template_string,abort,flash,get_flashed_messages,Response
 from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy.orm import load_only
 from werkzeug.security import generate_password_hash,check_password_hash
@@ -66,8 +66,33 @@ def protect():
  if request.method=='POST' and request.form.get('csrf')!=session['csrf']:
   if request.endpoint=='login':return redirect('/' if me() else '/login?expired=1',code=303)
   abort(403)
- if request.endpoint not in ('setup','login','health','forgot_password','reset_password') and not me():return redirect('/login')
+ if request.endpoint not in ('setup','login','health','forgot_password','reset_password','store_brand_image') and not me():return redirect('/login')
+def brand_store_id(preferred_id):
+ if preferred_id is not None and db.session.query(Store.id).filter(
+     Store.id==preferred_id,Store.logo.isnot(None),Store.logo!='').first():
+  return preferred_id
+ fallback=db.session.query(Store.id).filter(Store.logo.isnot(None),Store.logo!='').order_by(Store.id).first()
+ return fallback.id if fallback else None
+
+@app.route('/lojas/<int:store_id>/logomarca')
+def store_brand_image(store_id):
+ logo=db.session.query(Store.logo).filter(Store.id==store_id).scalar()
+ if not logo:abort(404)
+ header,separator,encoded=logo.partition(',')
+ types={'data:image/png;base64':'image/png','data:image/jpeg;base64':'image/jpeg',
+        'data:image/webp;base64':'image/webp','data:image/gif;base64':'image/gif',
+        'data:image/bmp;base64':'image/bmp','data:image/svg+xml;base64':'image/svg+xml'}
+ mime=types.get(header)
+ if not separator or not mime:abort(404)
+ try:image=base64.b64decode(encoded,validate=True)
+ except ValueError:abort(404)
+ return Response(image,mimetype=mime,headers={'Cache-Control':'no-cache',
+                 'X-Content-Type-Options':'nosniff','Content-Security-Policy':"sandbox; default-src 'none'"})
+
 def page(title,body,**ctx):
+ user=me()
+ preferred_id=ctx.get('store_id') if request.endpoint=='login' else selected_store() if user else None
+ branding=brand_store_id(preferred_id)
  html='''<!doctype html><html lang="pt-br"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{title}}</title><style>body{font:15px Arial;margin:0;background:#f2f5fa;color:#20314b}header{background:#203e68;color:white;padding:18px}nav{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}nav a{color:white;margin-right:6px;display:inline-block;padding:6px 3px}nav a[href='/stores']{background:#fff;color:#203e68;border-radius:6px;padding:7px 12px;font-weight:bold}main{max-width:900px;margin:20px auto;background:white;padding:22px;border-radius:10px}input,textarea,select{padding:10px;border:1px solid #aab9c9;border-radius:5px;max-width:100%;box-sizing:border-box}label{display:block;margin:10px 0}label[hidden]{display:none}button{padding:10px 20px;background:#145bb2;color:white;border:0;border-radius:5px;cursor:pointer}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px} .art{height:340px;border:2px dashed #9caac0;display:flex;justify-content:center;align-items:center;overflow:hidden}.art img{max-width:100%;max-height:100%;object-fit:contain}table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px solid #ddd;text-align:left}@media(max-width:650px){.grid{grid-template-columns:1fr}}@media print{header,.no-print{display:none}main{margin:0;padding:0;max-width:none;border:0}h2{margin:2mm 0;font-size:16px}p{margin:2mm 0;font-size:11px}.art{height:105mm;break-inside:avoid} .art img{max-width:100%;max-height:100%;object-fit:contain}@page{size:A4 portrait;margin:9mm}}/* Visual renovado: somente telas, sem alterar OS impressa */
 @media screen {
 :root{font-synthesis:none}
@@ -144,8 +169,10 @@ tr:nth-child(even) td{background:#222f23}
 tr:hover td{background:#314332}
 .art{background:#152017;border-color:#648b4a}
 }
-</style><header><b>OS DSTAK</b>{% if me %}<nav><a href="/">Pedidos</a><a href="/new">Nova OS</a><a href="/search">Pesquisar</a><a href="/finance">Balanço</a><a href="/reports">Relatórios</a><a href="/stores">Outras Lojas</a>{% if me.role=='admin' %}<a href="/admin">Administração</a>{% endif %}<a href="/logout">Sair</a></nav>{% endif %}</header><main><h2>{{title}}</h2>'''+body+'</main></html>'
- return render_template_string(html,title=title,me=me(),csrf=session['csrf'],**ctx)
+.site-brand{display:flex;align-items:center;gap:12px;color:#a6ed50}
+.site-brand img{display:block;max-width:min(220px,60vw);height:50px;object-fit:contain;background:#fff;padding:4px 7px;border-radius:6px}
+</style><header><div class="site-brand">{% if branding %}<img src="{{url_for('store_brand_image',store_id=branding)}}" alt="Logomarca da loja">{% endif %}<b>OS DSTAK</b></div>{% if me %}<nav><a href="/">Pedidos</a><a href="/new">Nova OS</a><a href="/search">Pesquisar</a><a href="/finance">Balanço</a><a href="/reports">Relatórios</a><a href="/stores">Outras Lojas</a>{% if me.role=='admin' %}<a href="/admin">Administração</a>{% endif %}<a href="/logout">Sair</a></nav>{% endif %}</header><main><h2>{{title}}</h2>'''+body+'</main></html>'
+ return render_template_string(html,title=title,me=user,branding=branding,csrf=session['csrf'],**ctx)
 @app.route('/health')
 def health():return {'ok':True}
 @app.route('/setup',methods=['GET','POST'])
@@ -654,7 +681,7 @@ def detail(id):
 }
 </style>
 <div class="os-sheet">
-<div class="os-top"><div>{% if s.logo %}<img class="os-logo" src="{{s.logo}}" alt="Logomarca de {{s.name}}">{% endif %}<h1>ORDEM DE SERVIÇO</h1><div class="os-sub">Confecção e personalização</div></div><div class="os-number"><b>Nº DA OS</b><p>{{'%06d'|format(o.id)}}</p></div></div>
+<div class="os-top"><div>{% if os_branding %}<img class="os-logo" src="{{url_for('store_brand_image',store_id=os_branding)}}" alt="Logomarca da loja">{% endif %}<h1>ORDEM DE SERVIÇO</h1><div class="os-sub">Confecção e personalização</div></div><div class="os-number"><b>Nº DA OS</b><p>{{'%06d'|format(o.id)}}</p></div></div>
 <div class="os-fields"><div class="os-field wide"><b>Nome do cliente:</b> {{o.client}}</div><div class="os-field"><b>Telefone / WhatsApp:</b> {{o.phone}}</div><div class="os-field"><b>Atendente:</b> {{o.attendant}}</div><div class="os-field"><b>Data do pedido:</b> {{local_order_date(o.created)}}</div><div class="os-field"><b>Data de entrega:</b> {{delivery.strftime("%d/%m/%Y") if delivery else "—"}}</div></div>
 <div class="os-section"><div class="os-bar">ARTES E MODELOS</div>
 {% if art_models %}<div class="os-gallery{% if art_models|length == 1 %} os-single{% endif %}">
@@ -679,7 +706,7 @@ def detail(id):
 <div class="os-section"><div class="os-bar">OBSERVAÇÕES</div><div class="os-notes">{{o.notes}}</div></div>
 <div class="os-section"><div class="os-bar">APROVAÇÃO E PAGAMENTO</div><div class="os-fields"><div class="os-field"><b>Aprovação da arte:</b> ( ) Sim ( ) Não</div><div class="os-field"><b>Pagamento:</b> {{pct(o)}}% recebido</div></div></div>
 </div>
-<div class="no-print" style="margin-top:20px"><button onclick="window.print()">Imprimir / PDF</button> <a href="/os/{{o.id}}/edit">Editar</a><p><b>Interno:</b> R$ {{o.total}} total | R$ {{paid(o)}} recebido | R$ {{o.total-paid(o)}} restante</p><form method="post" action="/os/{{o.id}}/pay"><input type="hidden" name="csrf" value="{{csrf}}"><input name="amount" type="number" min=".01" step=".01" placeholder="Novo pagamento"><button>Registrar</button></form></div>''',o=o,s=s,pct=pct,paid=paid,pieces=pieces,category_totals=category_totals,size_options=SIZE_OPTIONS,art_models=order_art_models(o),local_order_date=local_order_date,delivery=delivery_date(o.delivery))
+<div class="no-print" style="margin-top:20px"><button onclick="window.print()">Imprimir / PDF</button> <a href="/os/{{o.id}}/edit">Editar</a><p><b>Interno:</b> R$ {{o.total}} total | R$ {{paid(o)}} recebido | R$ {{o.total-paid(o)}} restante</p><form method="post" action="/os/{{o.id}}/pay"><input type="hidden" name="csrf" value="{{csrf}}"><input name="amount" type="number" min=".01" step=".01" placeholder="Novo pagamento"><button>Registrar</button></form></div>''',o=o,s=s,pct=pct,paid=paid,pieces=pieces,category_totals=category_totals,os_branding=brand_store_id(o.store_id),size_options=SIZE_OPTIONS,art_models=order_art_models(o),local_order_date=local_order_date,delivery=delivery_date(o.delivery))
 
 @app.route('/os/<int:id>/pay',methods=['POST'])
 def pay(id):
