@@ -456,6 +456,11 @@ function addPiece(piece = {}) {
     input.value = piece.quantities?.[input.dataset.size] || '';
   }
   const updateOptions = () => {
+    const sizes = fields.kind.value === 'Camisa' ? {{shirt_sizes|tojson}} : {{other_sizes|tojson}};
+    for (const input of row.querySelectorAll('[data-size]')) {
+      input.disabled = !sizes.includes(input.dataset.size);
+      input.closest('label').hidden = input.disabled;
+    }
     for (const label of row.querySelectorAll('[data-shirt]')) {
       label.hidden = ['Short', 'Painel', 'Calça'].includes(fields.kind.value) && !piece.collar && !piece.sleeve;
       label.querySelector('select').disabled = label.hidden;
@@ -474,7 +479,7 @@ document.getElementById('add-piece').addEventListener('click', () => addPiece())
 piecesList.closest('form').addEventListener('submit', () => {
   document.getElementById('pieces-data').value = JSON.stringify([...piecesList.children].map(row => ({
     ...Object.fromEntries([...row.querySelectorAll('[data-field]:enabled')].map(input => [input.dataset.field, input.value])),
-    quantities: Object.fromEntries([...row.querySelectorAll('[data-size]')].filter(input => Number(input.value) > 0).map(input => [input.dataset.size, Number(input.value)]))
+    quantities: Object.fromEntries([...row.querySelectorAll('[data-size]:enabled')].filter(input => Number(input.value) > 0).map(input => [input.dataset.size, Number(input.value)]))
   })));
 });
 
@@ -569,12 +574,18 @@ COLLARS=('Careca','Polo','V')
 SLEEVES=('Curta','Longa')
 SIZE_OPTIONS=('2','4','6','8','10','12','14','16','P','M','G','GG','EX')
 
+SHIRT_SIZE_OPTIONS=(*SIZE_OPTIONS[:-1],'XG','XGG','Babylook')
+
+def size_field(kind):
+ return 'shirt_size' if kind=='Camisa' else 'size'
+
 ORDER_FORM_FIELDS={
  'kind':('Tipos de peça',PIECE_KINDS,40),
  'product':('Tipos de confecção',PRODUCTS,40),
  'collar':('Golas',COLLARS,40),
  'sleeve':('Mangas',SLEEVES,30),
- 'size':('Tamanhos',SIZE_OPTIONS,16),
+ 'size':('Tamanhos das outras peças',SIZE_OPTIONS,16),
+ 'shirt_size':('Tamanhos das camisas',SHIRT_SIZE_OPTIONS,16),
  'method':('Formas de pagamento',('Pix','Dinheiro','Cartão'),30),
  'fabric':('Tecidos',(),80),
 }
@@ -586,13 +597,14 @@ def order_form_options(previous=(),method=None):
   for field in ('kind','product','collar','sleeve'):
    value=piece.get(field)
    if value and value not in options[field]:options[field].append(value)
+  sizes=options[size_field(piece['kind'])]
   for size in piece['quantities']:
-   if size not in options['size']:options['size'].append(size)
+   if size not in sizes:sizes.append(size)
  if method and method not in options['method']:options['method'].append(method)
  return options
 
 def ordered_sizes(quantities):
- return dict.fromkeys((*SIZE_OPTIONS,*quantities))
+ return dict.fromkeys((*SHIRT_SIZE_OPTIONS,*SIZE_OPTIONS,*quantities))
 
 def order_pieces(o):
  if o is None:return []
@@ -603,7 +615,7 @@ def order_pieces(o):
  legacy=[]
  for part in filter(None,(text.strip() for text in raw.split('|'))):
   match=re.fullmatch(r'(\w+):\s*(\d{1,6})',part)
-  if match and match[1] in SIZE_OPTIONS:
+  if match and match[1] in (*SHIRT_SIZE_OPTIONS,*SIZE_OPTIONS):
    if int(match[2]):quantities[match[1]]=int(match[2])
   else:legacy.append(part)
  return [dict(kind='Camisa',product=o.product or '',collar=o.collar or '',
@@ -617,7 +629,7 @@ def submitted_pieces(raw,options):
  for piece in pieces:
   if not isinstance(piece,dict) or piece.get('kind') not in options['kind']:abort(400)
   quantities=piece.get('quantities')
-  if not isinstance(quantities,dict) or any(size not in options['size'] or type(qty) is not int or not 1<=qty<=999999 for size,qty in quantities.items()):abort(400)
+  if not isinstance(quantities,dict) or any(size not in options[size_field(piece['kind'])] or type(qty) is not int or not 1<=qty<=999999 for size,qty in quantities.items()):abort(400)
   clean={'kind':piece['kind'],'quantities':quantities}
   for field in ('product','collar','sleeve'):
    value=piece.get(field,'')
@@ -656,7 +668,8 @@ def order_form(title,o=None):
  pieces=order_pieces(o)
  options=order_form_options(pieces,o.method if o else None)
  return page(title,FORM,o=o,pieces=pieces,kinds=options['kind'],products=options['product'],
-             collars=options['collar'],sleeves=options['sleeve'],size_options=options['size'],
+             collars=options['collar'],sleeves=options['sleeve'],size_options=tuple(dict.fromkeys((*options['shirt_size'],*options['size']))),
+             shirt_sizes=options['shirt_size'],other_sizes=options['size'],
              methods=options['method'],fabrics=options['fabric'],art_models=order_art_models(o))
 
 def save(o):
@@ -737,7 +750,7 @@ def detail(id):
 .os-section{margin-top:12px}.os-notes{border:1px solid var(--line);padding:9px;min-height:38px;white-space:pre-wrap}
 .os-piece-sizes{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:16px;margin-top:6px}
 .os-size-pair{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
-.os-size-label{display:inline-grid;place-items:center;width:1.85em;height:1.85em;padding:0 2px;background:var(--accent);border:1px solid #598520;color:#000;font-weight:bold}
+.os-size-label{display:inline-grid;place-items:center;min-width:1.85em;height:1.85em;padding:0 3px;background:var(--accent);border:1px solid #598520;color:#000;font-weight:bold}
 .os-share-dialog{width:min(430px,calc(100% - 24px));box-sizing:border-box;padding:20px;border:1px solid #66875a;border-radius:10px;background:#19251b;color:#f1f7ef}
 .os-share-dialog::backdrop{background:#0009}
 .os-piece-total{font-size:15px;float:right;margin-left:8px}
