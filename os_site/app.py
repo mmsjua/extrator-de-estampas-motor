@@ -3,7 +3,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 from urllib.parse import urlencode
 from os_export import make_order_pdf,make_order_jpeg
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from flask import Flask,request,redirect,session,render_template_string,abort,flash,get_flashed_messages,Response,send_file
 from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy.orm import load_only
@@ -44,6 +44,10 @@ class OrderDeletion(db.Model):
  deleted_at=db.Column(db.DateTime,nullable=False,default=datetime.utcnow)
 class Payment(db.Model):
  id=db.Column(db.Integer,primary_key=True);order_id=db.Column(db.Integer);amount=db.Column(db.Numeric(12,2));created=db.Column(db.DateTime,default=datetime.utcnow)
+class PaymentMethod(db.Model):
+ payment_id=db.Column(db.Integer,db.ForeignKey('payment.id'),primary_key=True)
+ method=db.Column(db.String(30),nullable=False)
+
 class RecoveryEmail(db.Model):
  id=db.Column(db.Integer,primary_key=True)
  user_id=db.Column(db.Integer,unique=True,nullable=False)
@@ -74,6 +78,41 @@ def visible_orders(deleted=False):
  sid=selected_store()
  return order_query(deleted).filter_by(store_id=sid) if sid is not None else order_query(deleted).filter(Order.id==-1)
 def paid(o):return sum((x.amount for x in Payment.query.filter_by(order_id=o.id)),Decimal(0))
+def payment_breakdown(o):
+ totals={}
+ rows=(db.session.query(Payment.amount,PaymentMethod.method)
+       .outerjoin(PaymentMethod,PaymentMethod.payment_id==Payment.id)
+       .filter(Payment.order_id==o.id).order_by(Payment.id))
+ for amount,method in rows:
+  name=method or o.method or 'Não informada'
+  totals[name]=totals.get(name,Decimal(0))+amount
+ return totals
+
+def money_amount(raw):
+ try:amount=Decimal(raw or '0')
+ except InvalidOperation:abort(400)
+ if not amount.is_finite() or not 0<=amount<=Decimal('9999999999.99') or amount!=amount.quantize(Decimal('.01')):abort(400)
+ return amount
+
+def payment_entries(form,methods):
+ amounts=form.getlist('pay_amount')
+ names=form.getlist('pay_method')
+ if len(amounts)!=len(names) or len(amounts)>50:abort(400)
+ entries=[]
+ for raw,method in zip(amounts,names):
+  amount=money_amount(raw)
+  if not amount and not method:continue
+  if not amount or method not in methods:abort(400)
+  entries.append((amount,method))
+ return entries
+
+def record_payments(order_id,entries):
+ for amount,method in entries:
+  payment=Payment(order_id=order_id,amount=amount)
+  db.session.add(payment)
+  db.session.flush()
+  db.session.add(PaymentMethod(payment_id=payment.id,method=method))
+
 def pct(o):return round(100*float(paid(o)/o.total)) if o.total else 0
 @app.before_request
 def protect():
@@ -443,7 +482,16 @@ FORM='''<form method="post" enctype="multipart/form-data"><input type="hidden" n
 <img alt="" style="display:block;width:100%;height:190px;object-fit:contain;background:#f7faf4;border-radius:5px">
 <label>Nome do modelo<input maxlength="80" placeholder="Ex.: Gola careca — frente"></label>
 <button type="button">Remover imagem</button></div></template>
-</section><label>Observações<textarea name="notes" style="width:100%">{{o.notes if o else ''}}</textarea></label><div class="grid"><label>Valor total<input name="total" type="number" step=".01" min="0" value="{{o.total if o else ''}}" required></label><label>Pagamento recebido agora<input name="entry" type="number" step=".01" min="0" value="0"></label><label>Forma de pagamento<select name="method"><option value="">Selecione</option>{% for method in methods %}<option {% if o and o.method==method %}selected{% endif %}>{{method}}</option>{% endfor %}</select></label></div><button>Salvar</button></form><script>
+</section><label>Observações<textarea name="notes" style="width:100%">{{o.notes if o else ''}}</textarea></label><div class="grid"><label>Valor total<input name="total" type="number" step=".01" min="0" value="{{o.total if o else ''}}" required></label></div><fieldset data-payments style="margin:12px 0;padding:12px;border:1px solid #648b4a;border-radius:8px">
+<legend>Pagamentos recebidos</legend>
+<div data-payment-rows></div>
+<template data-payment-template><div class="grid" style="align-items:end">
+<label>Forma de pagamento<select name="pay_method"><option value="">Selecione</option>{% for method in methods %}<option>{{method}}</option>{% endfor %}</select></label>
+<label>Valor recebido<input name="pay_amount" type="number" min=".01" step=".01" placeholder="0,00"></label>
+<button type="button" data-remove-payment>Remover forma</button>
+</div></template>
+<button type="button" data-add-payment>+ Adicionar forma de pagamento</button>
+</fieldset><button>Salvar</button></form><script>
 const piecesList = document.getElementById('pieces');
 const pieceTemplate = document.getElementById('piece-template');
 function numberPieces() {
@@ -576,6 +624,22 @@ artArea.closest('form').addEventListener('submit', event => {
   document.getElementById('art-models').value = JSON.stringify(artModels);
 });
 renderArtModels();
+</script><script>
+for (const group of document.querySelectorAll('[data-payments]')) {
+ const rows = group.querySelector('[data-payment-rows]');
+ const template = group.querySelector('[data-payment-template]');
+ function addPaymentRow() {
+  const row = template.content.firstElementChild.cloneNode(true);
+  const method = row.querySelector('select');
+  const amount = row.querySelector('input');
+  method.addEventListener('change', () => { amount.required = Boolean(method.value); });
+  amount.addEventListener('input', () => { method.required = Boolean(amount.value); });
+  row.querySelector('[data-remove-payment]').addEventListener('click', () => { row.remove(); });
+  rows.append(row);
+ }
+ group.querySelector('[data-add-payment]').addEventListener('click', addPaymentRow);
+ addPaymentRow();
+}
 </script>'''
 PIECE_KINDS=('Camisa','Short','Painel','Jaleco','Calça')
 PRODUCTS=('Sublimação','Bordado','Serigrafia')
@@ -690,8 +754,9 @@ def save(o):
  f=request.form
  options=order_form_options(order_pieces(o) if o.id is not None else (),o.method)
  pieces=submitted_pieces(f.get('pieces'),options)
- if f.get('method') and f['method'] not in options['method']:abort(400)
- for k in ('attendant','client','phone','delivery','notes','method'):setattr(o,k,f.get(k,''))
+ entries=payment_entries(f,options['method'])
+ if 'entry' in f and money_amount(f['entry']):abort(400)
+ for k in ('attendant','client','phone','delivery','notes'):setattr(o,k,f.get(k,''))
  o.product,o.collar,o.sleeve=(pieces[0][k] for k in ('product','collar','sleeve'))
  o.sizes=' | '.join(filter(None,[*(f'{size}: {qty}' for size,qty in pieces[0]['quantities'].items()),pieces[0]['legacy']]))
  if 'art_models' in f:
@@ -699,14 +764,13 @@ def save(o):
   o.art=json.dumps(models,ensure_ascii=False) if models else ''
  elif f.get('art','').startswith('data:image/') and len(f['art'])<5000000:
   o.art=f['art']
- try:total=Decimal(f.get('total') or 0);entry=Decimal(f.get('entry') or 0)
- except:abort(400)
- if total<0 or entry<0 or entry>total-paid(o):abort(400)
+ total=money_amount(f.get('total'))
+ if sum(amount for amount,_ in entries)>total-paid(o):abort(400)
  o.total=total;db.session.flush()
  record=db.session.get(OrderPieces,o.id)
  if record:record.pieces=pieces
  else:db.session.add(OrderPieces(order_id=o.id,pieces=pieces))
- if entry:db.session.add(Payment(order_id=o.id,amount=entry))
+ record_payments(o.id,entries)
 @app.route('/new',methods=['GET','POST'])
 def new():
  if request.method=='POST':
@@ -951,7 +1015,32 @@ shareForm.addEventListener('submit', async event => {
 {% if can_delete %}<form method="post" action="/os/{{o.id}}/excluir" style="display:inline-block;margin-left:10px" onsubmit="return window.confirm('Mover este pedido para a lixeira?')">
 <input type="hidden" name="csrf" value="{{csrf}}">
 <button type="submit" style="background:#702a2a;color:white">Excluir pedido</button>
-</form>{% endif %}<p><b>Interno:</b> R$ {{o.total}} total | R$ {{paid(o)}} recebido | R$ {{o.total-paid(o)}} restante</p><form method="post" action="/os/{{o.id}}/pay"><input type="hidden" name="csrf" value="{{csrf}}"><input name="amount" type="number" min=".01" step=".01" placeholder="Novo pagamento"><button>Registrar</button></form></div>''',o=o,s=s,pct=pct,paid=paid,pieces=pieces,category_totals=category_totals,whatsapp_url=whatsapp_url,can_delete=o.store_id==selected_store(),show_store_logo=bool(s and s.logo and s.logo!=general_logo),ordered_sizes=ordered_sizes,art_models=art_models,print_expand=print_expand,local_order_date=local_order_date,delivery=delivery_date(o.delivery))
+</form>{% endif %}<p><b>Interno:</b> R$ {{o.total}} total | R$ {{paid(o)}} recebido | R$ {{o.total-paid(o)}} restante</p>{% if payment_methods %}<b>Recebido por forma de pagamento</b><ul>{% for method,amount in payment_methods.items() %}<li>{{method}} — R$ {{amount}}</li>{% endfor %}</ul>{% endif %}<form method="post" action="/os/{{o.id}}/pay"><input type="hidden" name="csrf" value="{{csrf}}"><fieldset data-payments style="margin:12px 0;padding:12px;border:1px solid #648b4a;border-radius:8px">
+<legend>Pagamentos recebidos</legend>
+<div data-payment-rows></div>
+<template data-payment-template><div class="grid" style="align-items:end">
+<label>Forma de pagamento<select name="pay_method"><option value="">Selecione</option>{% for method in methods %}<option>{{method}}</option>{% endfor %}</select></label>
+<label>Valor recebido<input name="pay_amount" type="number" min=".01" step=".01" placeholder="0,00"></label>
+<button type="button" data-remove-payment>Remover forma</button>
+</div></template>
+<button type="button" data-add-payment>+ Adicionar forma de pagamento</button>
+</fieldset><button>Registrar pagamentos</button></form><script>
+for (const group of document.querySelectorAll('[data-payments]')) {
+ const rows = group.querySelector('[data-payment-rows]');
+ const template = group.querySelector('[data-payment-template]');
+ function addPaymentRow() {
+  const row = template.content.firstElementChild.cloneNode(true);
+  const method = row.querySelector('select');
+  const amount = row.querySelector('input');
+  method.addEventListener('change', () => { amount.required = Boolean(method.value); });
+  amount.addEventListener('input', () => { method.required = Boolean(amount.value); });
+  row.querySelector('[data-remove-payment]').addEventListener('click', () => { row.remove(); });
+  rows.append(row);
+ }
+ group.querySelector('[data-add-payment]').addEventListener('click', addPaymentRow);
+ addPaymentRow();
+}
+</script></div>''',o=o,s=s,pct=pct,paid=paid,methods=order_form_options()['method'],payment_methods=payment_breakdown(o),pieces=pieces,category_totals=category_totals,whatsapp_url=whatsapp_url,can_delete=o.store_id==selected_store(),show_store_logo=bool(s and s.logo and s.logo!=general_logo),ordered_sizes=ordered_sizes,art_models=art_models,print_expand=print_expand,local_order_date=local_order_date,delivery=delivery_date(o.delivery))
 
 @app.route('/os/<int:id>/arquivo/<audience>/<format_name>')
 def download_order_file(id,audience,format_name):
@@ -991,10 +1080,10 @@ def download_order_file(id,audience,format_name):
 def pay(id):
  o=order_query().filter_by(id=id).with_for_update().first_or_404()
  if not access(o):abort(403)
- try:a=Decimal(request.form.get('amount') or 0)
- except:abort(400)
- if a<=0 or a>o.total-paid(o):abort(400)
- db.session.add(Payment(order_id=id,amount=a));db.session.commit();return redirect('/os/'+str(id))
+ entries=payment_entries(request.form,order_form_options()['method'])
+ if not entries or sum(amount for amount,_ in entries)>o.total-paid(o):abort(400)
+ record_payments(id,entries)
+ db.session.commit();return redirect('/os/'+str(id))
 @app.route('/search')
 def search():
  q=request.args.get('q','').strip();orders=[]
