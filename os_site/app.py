@@ -1,4 +1,4 @@
-import os, re
+import json, os, re
 from datetime import datetime
 from decimal import Decimal
 from flask import Flask,request,redirect,session,render_template_string,abort
@@ -22,6 +22,9 @@ class UserStoreBlock(db.Model):
  __table_args__=(db.UniqueConstraint('user_id','store_id'),)
 class Order(db.Model):
  id=db.Column(db.Integer,primary_key=True);store_id=db.Column(db.Integer);attendant=db.Column(db.String(100));client=db.Column(db.String(100));phone=db.Column(db.String(30));created=db.Column(db.DateTime,default=datetime.utcnow);delivery=db.Column(db.String(20));product=db.Column(db.String(40));collar=db.Column(db.String(40));sleeve=db.Column(db.String(30));sizes=db.Column(db.Text);notes=db.Column(db.Text);art=db.Column(db.Text);total=db.Column(db.Numeric(12,2));method=db.Column(db.String(30))
+class OrderPieces(db.Model):
+ order_id=db.Column(db.Integer,db.ForeignKey('order.id'),primary_key=True)
+ pieces=db.Column(db.JSON,nullable=False)
 class Payment(db.Model):
  id=db.Column(db.Integer,primary_key=True);order_id=db.Column(db.Integer);amount=db.Column(db.Numeric(12,2));created=db.Column(db.DateTime,default=datetime.utcnow)
 class RecoveryEmail(db.Model):
@@ -36,8 +39,9 @@ class RecoveryToken(db.Model):
 with app.app_context():db.create_all()
 def me():return db.session.get(User,session.get('uid')) if session.get('uid') else None
 def allowed_store(store_id):
- u=me()
- return bool(u and db.session.get(Store,store_id) and (u.role=='admin' or not UserStoreBlock.query.filter_by(user_id=u.id,store_id=store_id).first()))
+ return user_can_access_store(me(),store_id)
+def user_can_access_store(user,store_id):
+ return bool(user and store_id is not None and db.session.get(Store,store_id) and (user.role=='admin' or not UserStoreBlock.query.filter_by(user_id=user.id,store_id=store_id).first()))
 def selected_store():
  u=me()
  if not u:return None
@@ -57,7 +61,7 @@ def protect():
  if request.method=='POST' and request.form.get('csrf')!=session['csrf']:abort(403)
  if request.endpoint not in ('setup','login','health','forgot_password','reset_password') and not me():return redirect('/login')
 def page(title,body,**ctx):
- html='''<!doctype html><html lang="pt-br"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{title}}</title><style>body{font:15px Arial;margin:0;background:#f2f5fa;color:#20314b}header{background:#203e68;color:white;padding:18px}nav{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}nav a{color:white;margin-right:6px;display:inline-block;padding:6px 3px}nav a[href='/stores']{background:#fff;color:#203e68;border-radius:6px;padding:7px 12px;font-weight:bold}main{max-width:900px;margin:20px auto;background:white;padding:22px;border-radius:10px}input,textarea,select{padding:10px;border:1px solid #aab9c9;border-radius:5px;max-width:100%;box-sizing:border-box}label{display:block;margin:10px 0}button{padding:10px 20px;background:#145bb2;color:white;border:0;border-radius:5px;cursor:pointer}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px} .art{height:340px;border:2px dashed #9caac0;display:flex;justify-content:center;align-items:center;overflow:hidden}.art img{max-width:100%;max-height:100%;object-fit:contain}table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px solid #ddd;text-align:left}@media(max-width:650px){.grid{grid-template-columns:1fr}}@media print{header,.no-print{display:none}main{margin:0;padding:0;max-width:none;border:0}h2{margin:2mm 0;font-size:16px}p{margin:2mm 0;font-size:11px}.art{height:105mm;break-inside:avoid} .art img{max-width:100%;max-height:100%;object-fit:contain}@page{size:A4 portrait;margin:9mm}}/* Visual renovado: somente telas, sem alterar OS impressa */
+ html='''<!doctype html><html lang="pt-br"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{title}}</title><style>body{font:15px Arial;margin:0;background:#f2f5fa;color:#20314b}header{background:#203e68;color:white;padding:18px}nav{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}nav a{color:white;margin-right:6px;display:inline-block;padding:6px 3px}nav a[href='/stores']{background:#fff;color:#203e68;border-radius:6px;padding:7px 12px;font-weight:bold}main{max-width:900px;margin:20px auto;background:white;padding:22px;border-radius:10px}input,textarea,select{padding:10px;border:1px solid #aab9c9;border-radius:5px;max-width:100%;box-sizing:border-box}label{display:block;margin:10px 0}label[hidden]{display:none}button{padding:10px 20px;background:#145bb2;color:white;border:0;border-radius:5px;cursor:pointer}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px} .art{height:340px;border:2px dashed #9caac0;display:flex;justify-content:center;align-items:center;overflow:hidden}.art img{max-width:100%;max-height:100%;object-fit:contain}table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px solid #ddd;text-align:left}@media(max-width:650px){.grid{grid-template-columns:1fr}}@media print{header,.no-print{display:none}main{margin:0;padding:0;max-width:none;border:0}h2{margin:2mm 0;font-size:16px}p{margin:2mm 0;font-size:11px}.art{height:105mm;break-inside:avoid} .art img{max-width:100%;max-height:100%;object-fit:contain}@page{size:A4 portrait;margin:9mm}}/* Visual renovado: somente telas, sem alterar OS impressa */
 @media screen {
 :root{font-synthesis:none}
 *{box-sizing:border-box}
@@ -152,13 +156,18 @@ def login():
  # A tela de login permanece acessivel mesmo quando nao ha usuarios no banco.
  error=''
  username=''
+ stores=Store.query.order_by(Store.name,Store.id).all()
+ store_id=request.form.get('store_id',type=int)
  if request.method=='POST':
   username=request.form.get('name','').strip()
   u=User.query.filter(db.func.lower(User.name)==username.lower()).first()
-  if u and check_password_hash(u.password,request.form.get('password','')):session.clear();session['uid']=u.id;return redirect('/')
+  if u and check_password_hash(u.password,request.form.get('password','')) and user_can_access_store(u,store_id):
+   session.clear()
+   session.update(uid=u.id,active_store=store_id)
+   return redirect('/')
   app.logger.warning('Login recusado: usuário não encontrado ou senha incorreta; banco configurado=%s', bool(os.environ.get('DATABASE_URL')))
-  error='Usuário ou senha incorretos. Confira seus dados e tente novamente.'
- return page('Login — OS DSTAK','''<section class="login-panel" style="max-width:440px;margin:0 auto;padding:14px 0 22px"><p style="color:#58718c;margin-top:0">Entre com seu usuário e senha para acessar as ordens de serviço.</p>{% if error %}<p role="alert" style="padding:12px;border:1px solid #d59a55;border-radius:8px;color:#ffe0ad">{{error}}</p>{% endif %}<form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><label>Usuário<input name="name" value="{{username}}" autocomplete="username" placeholder="Digite seu usuário" required autofocus></label><label>Senha<input type="password" name="password" autocomplete="current-password" placeholder="Digite sua senha" required></label><button type="submit" style="width:100%;margin-top:12px">Entrar no sistema</button></form><p><a href="/forgot-password">Esqueci minha senha</a></p><p style="font-size:13px;color:#61748a;margin-top:22px">Ainda não tem acesso? Solicite ao administrador o cadastro do seu usuário e senha. O cadastro fica em <b>Administração → Login de filial</b>.</p></section>''',error=error,username=username)
+  error='Confira a loja, o usuário e a senha e tente novamente.'
+ return page('Login — OS DSTAK','''<section class="login-panel" style="max-width:440px;margin:0 auto;padding:14px 0 22px"><p style="color:#58718c;margin-top:0">Entre com seu usuário e senha para acessar as ordens de serviço.</p>{% if error %}<p role="alert" style="padding:12px;border:1px solid #d59a55;border-radius:8px;color:#ffe0ad">{{error}}</p>{% endif %}<form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><label>Loja<select name="store_id" style="display:block;width:100%" required autofocus><option value="">Escolha a loja</option>{% for s in stores %}<option value="{{s.id}}" {% if s.id==store_id %}selected{% endif %}>{{s.name}}</option>{% endfor %}</select></label><label>Usuário<input name="name" value="{{username}}" autocomplete="username" placeholder="Digite seu usuário" required></label><label>Senha<input type="password" name="password" autocomplete="current-password" placeholder="Digite sua senha" required></label><button type="submit" style="width:100%;margin-top:12px">Entrar no sistema</button></form><p><a href="/forgot-password">Esqueci minha senha</a></p><p style="font-size:13px;color:#61748a;margin-top:22px">Ainda não tem acesso? Solicite ao administrador o cadastro do seu usuário e senha. O cadastro fica em <b>Administração → Login de filial</b>.</p></section>''',error=error,username=username,stores=stores,store_id=store_id)
 @app.route('/forgot-password',methods=['GET','POST'])
 def forgot_password():
  import secrets,hashlib,smtplib
@@ -214,27 +223,141 @@ def logout():session.clear();return redirect('/login')
 def home():
  orders=visible_orders().order_by(Order.id.desc()).limit(100).all()
  return page('Pedidos','''<p><b>Loja atual: {{store_name}}</b></p><div class="no-print" style="display:flex;flex-wrap:wrap;gap:12px;margin:14px 0"><a href="/stores" style="display:inline-block;background:#145bb2;color:#fff;padding:13px 18px;border-radius:7px;font-weight:bold;text-decoration:none">🏬 Outras Lojas — Ver pedidos de outra loja</a><a href="/new" style="padding:13px 8px">+ Abrir pedido</a></div><table><tr><th>OS</th><th>Cliente</th><th>Pagamento</th></tr>{% for o in orders %}<tr><td><a href="/os/{{o.id}}">{{'%06d'|format(o.id)}}</a></td><td>{{o.client}}</td><td>{{pct(o)}}% pago</td></tr>{% endfor %}</table>''',orders=orders,pct=pct,store_name=(db.session.get(Store,selected_store()).name if selected_store() else 'Sem acesso'))
-FORM='''<form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><div class="grid"><label>Atendente<input name="attendant" value="{{o.attendant if o else ''}}" required></label><label>Cliente<input name="client" value="{{o.client if o else ''}}" required></label><label>WhatsApp<input name="phone" value="{{o.phone if o else ''}}"></label><label>Data de entrega<input type="date" name="delivery" value="{{o.delivery if o else ''}}"></label><label>Tipo de confecção<select name="product"><option value="">Selecione</option>{% for tipo in ["Sublimação","Bordado","Serigrafia"] %}<option value="{{tipo}}" {% if o and o.product==tipo %}selected{% endif %}>{{tipo}}</option>{% endfor %}</select></label><label>Gola<select name="collar"><option>Careca</option><option>Polo</option><option>V</option></select></label><label>Manga<select name="sleeve"><option>Curta</option><option>Longa</option></select></label></div><fieldset style="border:1px solid #ccd6e2;border-radius:8px;margin:12px 0"><legend><b>Tamanhos e quantidades</b></legend><div style="font-size:12px;color:#526477">Preencha somente os tamanhos solicitados. Para pedidos antigos, o texto salvo continua disponível abaixo.</div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(72px,1fr));gap:6px">{% for t in ['2','4','6','8','10','12','14','16','P','M','G','GG','EX'] %}<label style="font-size:12px;text-align:center">{{t}}<input type="number" min="0" name="size_{{t}}" style="width:100%" placeholder="Qtd."></label>{% endfor %}</div><label>Resumo dos tamanhos<textarea name="sizes" id="sizes" rows="2" style="width:100%">{{o.sizes if o else ''}}</textarea></label></fieldset><label><b>ARTE — espaço ampliado</b> (Ctrl+V ou escolher arquivo)<input type="file" id="file" accept="image/*"></label><div class="art" id="area" tabindex="0"><img id="img" src="{{o.art if o and o.art else ''}}"></div><input type="hidden" name="art" id="art" value="{{o.art if o and o.art else ''}}"><label>Observações<textarea name="notes" style="width:100%">{{o.notes if o else ''}}</textarea></label><div class="grid"><label>Valor total<input name="total" type="number" step=".01" min="0" value="{{o.total if o else ''}}" required></label><label>Pagamento recebido agora<input name="entry" type="number" step=".01" min="0" value="0"></label><label>Forma de pagamento<select name="method"><option>Pix</option><option>Dinheiro</option><option>Cartão</option></select></label></div><button>Salvar</button></form><script>document.querySelectorAll('[name^="size_"]').forEach(el=>el.addEventListener('input',()=>{let parts=[...document.querySelectorAll('[name^="size_"]')].filter(x=>Number(x.value)>0).map(x=>x.name.slice(5)+': '+x.value);document.getElementById('sizes').value=parts.join(' | ')}));function add(f){if(!f||!f.type.startsWith('image/'))return;let r=new FileReader;r.onload=()=>{document.getElementById('img').src=r.result;document.getElementById('art').value=r.result};r.readAsDataURL(f)}document.getElementById('file').onchange=e=>add(e.target.files[0]);document.getElementById('area').addEventListener('paste',e=>{for(let i of e.clipboardData.items)if(i.type.startsWith('image/')){add(i.getAsFile());e.preventDefault();break}});</script>'''
+FORM='''<form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><div class="grid"><label>Atendente<input name="attendant" value="{{o.attendant if o else ''}}" required></label><label>Cliente<input name="client" value="{{o.client if o else ''}}" required></label><label>WhatsApp<input name="phone" value="{{o.phone if o else ''}}"></label><label>Data de entrega<input type="date" name="delivery" value="{{o.delivery if o else ''}}"></label></div><section aria-labelledby="pieces-title" style="margin:16px 0">
+<h3 id="pieces-title">Peças do pedido</h3>
+<p>Adicione uma peça para cada modelo e preencha as quantidades pedidas.</p>
+<div id="pieces"></div>
+<button type="button" id="add-piece">+ Adicionar peça</button>
+<input type="hidden" name="pieces" id="pieces-data">
+</section>
+<template id="piece-template"><fieldset style="margin:12px 0;padding:12px;border:1px solid #648b4a;border-radius:8px">
+<legend></legend><div class="grid">
+<label>Peça<select data-field="kind">{% for value in kinds %}<option>{{value}}</option>{% endfor %}</select></label>
+<label>Confecção<select data-field="product"><option value="">Selecione</option>{% for value in products %}<option>{{value}}</option>{% endfor %}</select></label>
+<label data-shirt>Gola<select data-field="collar"><option value="">Selecione</option>{% for value in collars %}<option>{{value}}</option>{% endfor %}</select></label>
+<label data-shirt>Manga<select data-field="sleeve"><option value="">Selecione</option>{% for value in sleeves %}<option>{{value}}</option>{% endfor %}</select></label>
+</div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(64px,1fr));gap:8px;margin:8px 0">
+{% for size in size_options %}<label>{{size}}<input type="number" data-size="{{size}}" min="0" max="999999" step="1" placeholder="Qtd."></label>{% endfor %}
+</div><label data-legacy hidden>Quantidades do pedido antigo<textarea data-field="legacy"></textarea></label>
+<button type="button" data-remove>Remover peça</button></fieldset></template>
+<label><b>ARTE — espaço ampliado</b> (Ctrl+V ou escolher arquivo)<input type="file" id="file" accept="image/*"></label><div class="art" id="area" tabindex="0"><img id="img" src="{{o.art if o and o.art else ''}}"></div><input type="hidden" name="art" id="art" value="{{o.art if o and o.art else ''}}"><label>Observações<textarea name="notes" style="width:100%">{{o.notes if o else ''}}</textarea></label><div class="grid"><label>Valor total<input name="total" type="number" step=".01" min="0" value="{{o.total if o else ''}}" required></label><label>Pagamento recebido agora<input name="entry" type="number" step=".01" min="0" value="0"></label><label>Forma de pagamento<select name="method"><option>Pix</option><option>Dinheiro</option><option>Cartão</option></select></label></div><button>Salvar</button></form><script>
+const piecesList = document.getElementById('pieces');
+const pieceTemplate = document.getElementById('piece-template');
+function numberPieces() {
+  [...piecesList.children].forEach((row, index) => {
+    row.querySelector('legend').textContent = 'Peça ' + (index + 1);
+    row.querySelector('[data-remove]').disabled = piecesList.children.length === 1;
+  });
+}
+function addPiece(piece = {}) {
+  const row = pieceTemplate.content.firstElementChild.cloneNode(true);
+  const fields = Object.fromEntries([...row.querySelectorAll('[data-field]')].map(input => [input.dataset.field, input]));
+  for (const [key, input] of Object.entries(fields)) {
+    input.value = piece[key] || (key === 'kind' ? 'Camisa' : '');
+  }
+  row.querySelector('[data-legacy]').hidden = !piece.legacy;
+  for (const input of row.querySelectorAll('[data-size]')) {
+    input.value = piece.quantities?.[input.dataset.size] || '';
+  }
+  const updateOptions = () => {
+    for (const label of row.querySelectorAll('[data-shirt]')) {
+      label.hidden = !['Camisa', 'Jaleco'].includes(fields.kind.value);
+      label.querySelector('select').disabled = label.hidden;
+    }
+  };
+  fields.kind.addEventListener('change', updateOptions);
+  row.querySelector('[data-remove]').addEventListener('click', () => { row.remove(); numberPieces(); });
+  updateOptions();
+  piecesList.append(row);
+  numberPieces();
+}
+const existingPieces = {{pieces|tojson}};
+if (existingPieces.length) existingPieces.forEach(addPiece);
+else addPiece();
+document.getElementById('add-piece').addEventListener('click', () => addPiece());
+piecesList.closest('form').addEventListener('submit', () => {
+  document.getElementById('pieces-data').value = JSON.stringify([...piecesList.children].map(row => ({
+    ...Object.fromEntries([...row.querySelectorAll('[data-field]:enabled')].map(input => [input.dataset.field, input.value])),
+    quantities: Object.fromEntries([...row.querySelectorAll('[data-size]')].filter(input => Number(input.value) > 0).map(input => [input.dataset.size, Number(input.value)]))
+  })));
+});
+function add(f){if(!f||!f.type.startsWith('image/'))return;let r=new FileReader;r.onload=()=>{document.getElementById('img').src=r.result;document.getElementById('art').value=r.result};r.readAsDataURL(f)}document.getElementById('file').onchange=e=>add(e.target.files[0]);document.getElementById('area').addEventListener('paste',e=>{for(let i of e.clipboardData.items)if(i.type.startsWith('image/')){add(i.getAsFile());e.preventDefault();break}});</script>'''
+PIECE_KINDS=('Camisa','Short','Painel','Jaleco','Calça')
+PRODUCTS=('Sublimação','Bordado','Serigrafia')
+COLLARS=('Careca','Polo','V')
+SLEEVES=('Curta','Longa')
+SIZE_OPTIONS=('2','4','6','8','10','12','14','16','P','M','G','GG','EX')
+
+def order_pieces(o):
+ if o is None:return []
+ record=db.session.get(OrderPieces,o.id)
+ if record:return record.pieces
+ raw=o.sizes or ''
+ quantities={}
+ legacy=[]
+ for part in filter(None,(text.strip() for text in raw.split('|'))):
+  match=re.fullmatch(r'(\w+):\s*(\d{1,6})',part)
+  if match and match[1] in SIZE_OPTIONS:
+   if int(match[2]):quantities[match[1]]=int(match[2])
+  else:legacy.append(part)
+ return [dict(kind='Camisa',product=o.product or '',collar=o.collar or '',
+              sleeve=o.sleeve or '',quantities=quantities,legacy=' | '.join(legacy))]
+
+def submitted_pieces(raw):
+ try:pieces=json.loads(raw)
+ except (ValueError,TypeError):abort(400)
+ if not isinstance(pieces,list) or not pieces or len(pieces)>100:abort(400)
+ result=[]
+ for piece in pieces:
+  if not isinstance(piece,dict) or piece.get('kind') not in PIECE_KINDS:abort(400)
+  quantities=piece.get('quantities')
+  if not isinstance(quantities,dict) or any(size not in SIZE_OPTIONS or type(qty) is not int or not 1<=qty<=999999 for size,qty in quantities.items()):abort(400)
+  clean={'kind':piece['kind'],'quantities':quantities}
+  for field,options in (('product',PRODUCTS),('collar',COLLARS),('sleeve',SLEEVES)):
+   value=piece.get(field,'')
+   if value and value not in options:abort(400)
+   clean[field]=value
+  if clean['kind'] not in ('Camisa','Jaleco'):clean.update(collar='',sleeve='')
+  legacy=piece.get('legacy','')
+  if not isinstance(legacy,str):abort(400)
+  clean['legacy']=legacy
+  result.append(clean)
+ return result
+
+def order_form(title,o=None):
+ return page(title,FORM,o=o,pieces=order_pieces(o),kinds=PIECE_KINDS,products=PRODUCTS,
+             collars=COLLARS,sleeves=SLEEVES,size_options=SIZE_OPTIONS)
+
 def save(o):
  f=request.form
- for k in ('attendant','client','phone','delivery','product','collar','sleeve','sizes','notes','method'):setattr(o,k,f.get(k,''))
+ pieces=submitted_pieces(f.get('pieces'))
+ for k in ('attendant','client','phone','delivery','notes','method'):setattr(o,k,f.get(k,''))
+ o.product,o.collar,o.sleeve=(pieces[0][k] for k in ('product','collar','sleeve'))
+ o.sizes=' | '.join(filter(None,[*(f'{size}: {qty}' for size,qty in pieces[0]['quantities'].items()),pieces[0]['legacy']]))
  if f.get('art','').startswith('data:image/') and len(f['art'])<5000000:o.art=f['art']
  try:total=Decimal(f.get('total') or 0);entry=Decimal(f.get('entry') or 0)
  except:abort(400)
  if total<0 or entry<0 or entry>total-paid(o):abort(400)
  o.total=total;db.session.flush()
+ record=db.session.get(OrderPieces,o.id)
+ if record:record.pieces=pieces
+ else:db.session.add(OrderPieces(order_id=o.id,pieces=pieces))
  if entry:db.session.add(Payment(order_id=o.id,amount=entry))
 @app.route('/new',methods=['GET','POST'])
 def new():
  if request.method=='POST':
+  if selected_store() is None:abort(403)
   o=Order(store_id=selected_store());db.session.add(o);save(o);db.session.commit();return redirect('/os/'+str(o.id))
- return page('Nova OS',FORM,o=None)
+ return order_form('Nova OS')
 @app.route('/os/<int:id>/edit',methods=['GET','POST'])
 def edit(id):
+ if request.method=='POST':
+  o=Order.query.filter_by(id=id).with_for_update().first_or_404()
+  if not access(o):abort(403)
+  save(o);db.session.commit();return redirect('/os/'+str(id))
  o=db.get_or_404(Order,id)
  if not access(o):abort(403)
- if request.method=='POST':save(o);db.session.commit();return redirect('/os/'+str(id))
- return page('Editar OS',FORM,o=o)
+ return order_form('Editar OS',o)
 @app.route('/os/<int:id>')
 def detail(id):
  o=db.get_or_404(Order,id)
@@ -256,18 +379,23 @@ def detail(id):
 .os-notes{border:1px solid #cbd6dc;padding:10px;min-height:45px;white-space:pre-wrap}
 .os-logo{max-height:44px;max-width:160px;object-fit:contain}
 @media(max-width:650px){.os-sheet{min-width:550px}.os-main{grid-template-columns:2fr 1fr}}
-@media print{@page{size:A4 portrait;margin:8mm}html,body{width:100%;background:white}main{width:auto!important;box-shadow:none!important}.os-sheet{width:100%;max-width:none;break-inside:avoid}.os-sheet{font-size:10px}.os-top h1{font-size:24px}.os-art{height:91mm}.os-choices{min-height:87mm}.os-sizes{min-height:19mm}.os-section{margin-top:8px}.os-bar{padding:4px 7px}.os-fields{margin-top:5px}.os-field{padding:5px;min-height:18px}.os-notes{min-height:14mm}.no-print{display:none!important}}
+@media print{@page{size:A4 portrait;margin:8mm}html,body{width:100%;background:white}main{width:auto!important;box-shadow:none!important}.os-sheet{width:100%;max-width:none}.os-sheet{font-size:10px}.os-top h1{font-size:24px}.os-art{height:91mm}.os-choices{min-height:87mm}.os-sizes{min-height:19mm}.os-section{margin-top:8px}.os-bar{padding:4px 7px}.os-fields{margin-top:5px}.os-field{padding:5px;min-height:18px}.os-notes{min-height:14mm}.no-print{display:none!important}}
 </style>
 <div class="os-sheet">
 <div class="os-top"><div>{% if s.logo %}<img class="os-logo" src="{{s.logo}}">{% endif %}<h1>ORDEM DE SERVIÇO</h1><div class="os-sub">Confecção e personalização</div></div><div class="os-number"><b>Nº DA OS</b><p>{{'%06d'|format(o.id)}}</p></div></div>
 <div class="os-fields"><div class="os-field wide"><b>Nome do cliente:</b> {{o.client}}</div><div class="os-field"><b>Telefone / WhatsApp:</b> {{o.phone}}</div><div class="os-field"><b>Atendente:</b> {{o.attendant}}</div><div class="os-field"><b>Data do pedido:</b> {{o.created.strftime('%d/%m/%Y') if o.created else ''}}</div><div class="os-field"><b>Data de entrega:</b> {{o.delivery}}</div></div>
-<div class="os-main"><div><div class="os-bar">ARTE</div><div class="os-art">{% if o.art %}<img src="{{o.art}}">{% endif %}</div></div>
-<div><div class="os-bar">INFORMAÇÕES DA CONFECÇÃO</div><div class="os-choices"><b>Tipo de confecção</b><p>{{o.product or '________________'}}</p><b>Gola</b><p>{{o.collar or '________________'}}</p><b>Manga</b><p>{{o.sleeve or '________________'}}</p><b>Bolso / Zíper</b><p>________________</p><b>Detalhes adicionais</b><p>________________</p></div></div></div>
-<div class="os-section"><div class="os-bar">TAMANHOS E QUANTIDADES</div><div class="os-sizes"><b>Infantil:</b> 2　4　6　8　10　12　14　16<br><b>Adulto:</b> P　M　G　GG　EX<br><b>Quantidades solicitadas:</b> {{o.sizes}}</div></div>
+<div class="os-section"><div class="os-bar">ARTE</div><div class="os-art">{% if o.art %}<img src="{{o.art}}">{% endif %}</div></div>
+<div class="os-section"><div class="os-bar">PEÇAS E QUANTIDADES</div>
+{% for piece in pieces %}
+<div class="os-field" style="break-inside:avoid"><b>{{piece.kind}}{% if piece.collar %} · Gola {{piece.collar|lower}}{% endif %}{% if piece.sleeve %} · Manga {{piece.sleeve|lower}}{% endif %}</b>
+{% if piece.product %} · {{piece.product}}{% endif %}
+{% if piece.quantities %}<span style="float:right"><b>{{piece.quantities.values()|sum}} un.</b></span><div>{% for size in size_options if size in piece.quantities %}{% if not loop.first %} · {% endif %}{{size}}: <b>{{piece.quantities[size]}}</b>{% endfor %}</div>{% endif %}
+{% if piece.legacy %}<div>{{piece.legacy}}</div>{% endif %}</div>
+{% endfor %}</div>
 <div class="os-section"><div class="os-bar">OBSERVAÇÕES</div><div class="os-notes">{{o.notes}}</div></div>
 <div class="os-section"><div class="os-bar">APROVAÇÃO E PAGAMENTO</div><div class="os-fields"><div class="os-field"><b>Aprovação da arte:</b> ( ) Sim ( ) Não</div><div class="os-field"><b>Pagamento:</b> {{pct(o)}}% recebido</div></div></div>
 </div>
-<div class="no-print" style="margin-top:20px"><button onclick="window.print()">Imprimir / PDF</button> <a href="/os/{{o.id}}/edit">Editar</a><p><b>Interno:</b> R$ {{o.total}} total | R$ {{paid(o)}} recebido | R$ {{o.total-paid(o)}} restante</p><form method="post" action="/os/{{o.id}}/pay"><input type="hidden" name="csrf" value="{{csrf}}"><input name="amount" type="number" min=".01" step=".01" placeholder="Novo pagamento"><button>Registrar</button></form></div>''',o=o,s=s,pct=pct,paid=paid)
+<div class="no-print" style="margin-top:20px"><button onclick="window.print()">Imprimir / PDF</button> <a href="/os/{{o.id}}/edit">Editar</a><p><b>Interno:</b> R$ {{o.total}} total | R$ {{paid(o)}} recebido | R$ {{o.total-paid(o)}} restante</p><form method="post" action="/os/{{o.id}}/pay"><input type="hidden" name="csrf" value="{{csrf}}"><input name="amount" type="number" min=".01" step=".01" placeholder="Novo pagamento"><button>Registrar</button></form></div>''',o=o,s=s,pct=pct,paid=paid,pieces=order_pieces(o),size_options=SIZE_OPTIONS)
 
 @app.route('/os/<int:id>/pay',methods=['POST'])
 def pay(id):
