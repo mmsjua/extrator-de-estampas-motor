@@ -275,7 +275,7 @@ def home():
 .order-tabs a[aria-current="page"]{outline:2px solid #a6ed50;outline-offset:2px}
 .order-tabs a:not(.due-badge){border:1px solid currentColor}
 .due-badge.on_time{background:#baf277;color:#14200f}
-.due-badge.due_soon{background:#ffe07d;color:#382c06}
+.due-badge.due_soon{background:#ffad66;color:#3d2008}
 .due-badge.overdue{background:#ffb5b5;color:#4d1010}
 .due-badge.unscheduled{background:#e3e7e1;color:#222}
 .orders-table button{padding:6px 10px;white-space:nowrap}
@@ -577,7 +577,7 @@ def detail(id):
  if not access(o):abort(403)
  s=db.session.get(Store,o.store_id)
  return page('OS %06d'%id,'''<style>
-.os-sheet{--ink:#000;--accent:#a6ed50;--line:#d7e1d4;font:12px Arial,sans-serif;color:var(--ink);background:#fff;max-width:794px;margin:auto;padding:22px;border:1px solid var(--line);border-radius:12px;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+.os-sheet{--ink:#000;--accent:#a6ed50;--line:#d7e1d4;--soft:#f6faf3;font:12px Arial,sans-serif;color:var(--ink);background:#fff;max-width:794px;margin:auto;padding:22px;border:1px solid var(--line);border-radius:12px;print-color-adjust:exact;-webkit-print-color-adjust:exact}
 .os-sheet *{box-sizing:border-box}
 .os-top{display:flex;justify-content:space-between;align-items:start;gap:12px;border-bottom:1px solid var(--line);padding-bottom:14px}
 .os-top h1{font-size:29px;margin:0;color:var(--ink);letter-spacing:.2px}
@@ -585,15 +585,17 @@ def detail(id):
 .os-sub{color:var(--ink);margin-top:4px}.os-number{border:1px solid var(--line);border-top:3px solid var(--accent);border-radius:5px;padding:9px 12px;min-width:95px;text-align:center}
 .os-number p{font-size:16px;margin:5px 0 0;font-weight:bold}
 .os-fields{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);margin-top:9px}
-.os-field{padding:8px;border:1px solid #343c30;background:#000;color:var(--accent);min-width:0;overflow-wrap:anywhere}.os-field.wide{grid-column:span 2}
-.os-bar{border-left:4px solid var(--accent);border-bottom:1px solid var(--line);background:#000;color:var(--accent);font-weight:bold;padding:7px 9px;letter-spacing:.4px}
+.os-field{padding:8px;border-bottom:1px solid var(--line);min-width:0;overflow-wrap:anywhere}.os-field.wide{grid-column:span 2}
+.os-bar{border-left:4px solid var(--accent);border-bottom:1px solid var(--line);background:var(--soft);color:var(--ink);font-weight:bold;padding:7px 9px;letter-spacing:.4px}
 .os-gallery{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding-top:8px}
 .os-gallery.os-single{grid-template-columns:1fr}
 .os-model{margin:0;border:1px solid var(--line);border-radius:5px;overflow:hidden;break-inside:avoid}
 .os-model img{width:100%;height:230px;object-fit:contain;display:block;background:#fff}
 .os-single img{height:360px}
 .os-model figcaption{padding:6px 9px;border-top:1px solid var(--line);overflow-wrap:anywhere}
-.os-section{margin-top:12px}.os-notes{border:1px solid #343c30;background:#000;color:var(--accent);padding:9px;min-height:38px;white-space:pre-wrap}
+.os-section{margin-top:12px}.os-notes{border:1px solid var(--line);padding:9px;min-height:38px;white-space:pre-wrap}
+.os-piece-sizes{font-size:16px;line-height:1.55;margin-top:4px}
+.os-piece-total{font-size:15px;float:right;margin-left:8px}
 .os-logo{max-height:44px;max-width:160px;object-fit:contain}
 @media(max-width:560px){.os-sheet{padding:12px}.os-top h1{font-size:21px}.os-gallery{grid-template-columns:1fr}.os-model img{height:200px}}
 @media print{
@@ -610,6 +612,8 @@ def detail(id):
  .os-bar{padding:4px 7px;break-after:avoid}
  .os-fields{margin-top:5px}
  .os-field{padding:5px}
+ .os-piece-sizes{font-size:13px}
+ .os-piece-total{font-size:12px}
  .os-notes{min-height:12mm}
  .no-print{display:none!important}
 }
@@ -625,7 +629,7 @@ def detail(id):
 {% for piece in pieces %}
 <div class="os-field" style="break-inside:avoid"><b>{{piece.kind}}{% if piece.collar %} · Gola {{piece.collar|lower}}{% endif %}{% if piece.sleeve %} · Manga {{piece.sleeve|lower}}{% endif %}</b>
 {% if piece.product %} · {{piece.product}}{% endif %}
-{% if piece.quantities %}<span style="float:right"><b>{{piece.quantities.values()|sum}} un.</b></span><div>{% for size in size_options if size in piece.quantities %}{% if not loop.first %} · {% endif %}{{size}}: <b>{{piece.quantities[size]}}</b>{% endfor %}</div>{% endif %}
+{% if piece.quantities %}<span class="os-piece-total"><b>{{piece.quantities.values()|sum}} un.</b></span><div class="os-piece-sizes">{% for size in size_options if size in piece.quantities %}{% if not loop.first %} · {% endif %}{{size}}: <b>{{piece.quantities[size]}}</b>{% endfor %}</div>{% endif %}
 {% if piece.legacy %}<div>{{piece.legacy}}</div>{% endif %}</div>
 {% endfor %}</div>
 <div class="os-section"><div class="os-bar">OBSERVAÇÕES</div><div class="os-notes">{{o.notes}}</div></div>
