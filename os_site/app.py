@@ -1,8 +1,8 @@
-import json, os, re
+import base64, json, os, re
 from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 from decimal import Decimal
-from flask import Flask,request,redirect,session,render_template_string,abort
+from flask import Flask,request,redirect,session,render_template_string,abort,flash,get_flashed_messages
 from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy.orm import load_only
 from werkzeug.security import generate_password_hash,check_password_hash
@@ -631,7 +631,7 @@ def detail(id):
 .os-quantity-summary dl{display:flex;gap:8px 20px;flex-wrap:wrap;margin:6px 0 0}
 .os-quantity-summary dl div{display:flex;align-items:baseline;gap:6px}
 .os-quantity-summary dd{margin:0;font-weight:bold;font-size:1.15em}
-.os-logo{max-height:44px;max-width:160px;object-fit:contain}
+.os-logo{display:block;width:auto;height:auto;max-height:65px;max-width:min(200px,100%);object-fit:contain;margin-bottom:8px}
 @media(max-width:560px){.os-sheet{padding:12px}.os-top h1{font-size:21px}.os-gallery{grid-template-columns:1fr}.os-model img{height:200px}}
 @media print{
  @page{size:A4 portrait;margin:8mm}
@@ -654,7 +654,7 @@ def detail(id):
 }
 </style>
 <div class="os-sheet">
-<div class="os-top"><div>{% if s.logo %}<img class="os-logo" src="{{s.logo}}">{% endif %}<h1>ORDEM DE SERVIÇO</h1><div class="os-sub">Confecção e personalização</div></div><div class="os-number"><b>Nº DA OS</b><p>{{'%06d'|format(o.id)}}</p></div></div>
+<div class="os-top"><div>{% if s.logo %}<img class="os-logo" src="{{s.logo}}" alt="Logomarca de {{s.name}}">{% endif %}<h1>ORDEM DE SERVIÇO</h1><div class="os-sub">Confecção e personalização</div></div><div class="os-number"><b>Nº DA OS</b><p>{{'%06d'|format(o.id)}}</p></div></div>
 <div class="os-fields"><div class="os-field wide"><b>Nome do cliente:</b> {{o.client}}</div><div class="os-field"><b>Telefone / WhatsApp:</b> {{o.phone}}</div><div class="os-field"><b>Atendente:</b> {{o.attendant}}</div><div class="os-field"><b>Data do pedido:</b> {{local_order_date(o.created)}}</div><div class="os-field"><b>Data de entrega:</b> {{delivery.strftime("%d/%m/%Y") if delivery else "—"}}</div></div>
 <div class="os-section"><div class="os-bar">ARTES E MODELOS</div>
 {% if art_models %}<div class="os-gallery{% if art_models|length == 1 %} os-single{% endif %}">
@@ -730,11 +730,45 @@ def admin():
    if len(f.get('password',''))<3:abort(400)
    db.session.add(User(name=f['name'],password=generate_password_hash(f['password']),store_id=int(f['store'])))
   elif f.get('kind')=='logo':
-   s=db.get_or_404(Store,int(f['store']))
-   if f.get('logo','').startswith('data:image/') and len(f['logo'])<2000000:s.logo=f['logo']
+   store=db.get_or_404(Store,f.get('store',type=int))
+   upload=request.files.get('logo_file')
+   image=upload.read(5000001) if upload else b''
+   if image.startswith(b'\x89PNG\r\n\x1a\n'):mime='png'
+   elif image.startswith(b'\xff\xd8\xff'):mime='jpeg'
+   elif image.startswith(b'RIFF') and image[8:12]==b'WEBP':mime='webp'
+   else:mime=None
+   if not mime or len(image)>5000000:
+    flash('Escolha uma imagem PNG, JPG ou WebP de até 5 MB.','error')
+   else:
+    store.logo=f'data:image/{mime};base64,'+base64.b64encode(image).decode('ascii')
+    db.session.commit()
+    flash('Logomarca salva para '+store.name+'.','success')
+   return redirect('/admin?logo_store='+str(store.id)+'#logomarca',code=303)
   db.session.commit();return redirect('/admin')
  recovery_users=[(u.id,u.name,(RecoveryEmail.query.filter_by(user_id=u.id).first().email if RecoveryEmail.query.filter_by(user_id=u.id).first() else '')) for u in User.query.order_by(User.name).all()]
- return page('Administração','''<h3>E-mails para recuperação de senha</h3><p>O envio utiliza SMTP_HOST, SMTP_PORT, SMTP_FROM, SMTP_USER e SMTP_PASSWORD configurados no servidor.</p>{% for uid,name,email in recovery_users %}<form method="post" class="grid" style="align-items:end"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="recovery_email"><input type="hidden" name="user_id" value="{{uid}}"><label>{{name}}<input type="email" name="email" value="{{email}}" placeholder="E-mail de recuperação"></label><button>Salvar e-mail</button></form>{% endfor %}<hr><div class="grid no-print" style="margin-bottom:20px"><a href="/stores" style="padding:16px;border:1px solid #648b4a;border-radius:12px">🏬 Lojas e acessos</a><a href="/reports?period=day&store=all" style="padding:16px;border:1px solid #648b4a;border-radius:12px">📊 Relatórios de todas as lojas</a></div><h3>Cadastrar loja</h3><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="store"><input name="name" placeholder="Nome da loja"><button>Cadastrar</button></form><h3>Login de filial</h3><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="user"><input name="name" placeholder="Login"><input name="password" type="password" minlength="3" placeholder="Senha 3+ caracteres" required><select name="store">{% for s in stores %}<option value="{{s.id}}">{{s.name}}</option>{% endfor %}</select><button>Criar</button></form><h3>Permissões de acesso às lojas</h3><p>Todos os usuários têm acesso por padrão. O Master pode restringir cada loja.</p><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="permission"><select name="user">{% for u in users if u.role!='admin' %}<option value="{{u.id}}">{{u.name}}</option>{% endfor %}</select><select name="store">{% for s in stores %}<option value="{{s.id}}">{{s.name}}</option>{% endfor %}</select><select name="allow"><option value="no">Bloquear acesso</option><option value="yes">Liberar acesso</option></select><button>Aplicar</button></form><h3>Bloqueios atuais</h3>{% for b in blocks %}<p>{{user_names.get(b.user_id,'Usuário')}} — {{store_names.get(b.store_id,'Loja')}} (bloqueado)</p>{% endfor %}<h3>Logomarca</h3><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="logo"><select name="store">{% for s in stores %}<option value="{{s.id}}">{{s.name}}</option>{% endfor %}</select><input type="file" id="file" accept="image/*"><input type="hidden" id="logo" name="logo"><button>Salvar</button></form><script>document.getElementById('file').onchange=e=>{let r=new FileReader;r.onload=()=>document.getElementById('logo').value=r.result;r.readAsDataURL(e.target.files[0])}</script>''',stores=Store.query.all(),users=User.query.all(),blocks=UserStoreBlock.query.all(),user_names={u.id:u.name for u in User.query.all()},store_names={x.id:x.name for x in Store.query.all()},recovery_users=recovery_users)
+ return page('Administração','''<h3>E-mails para recuperação de senha</h3><p>O envio utiliza SMTP_HOST, SMTP_PORT, SMTP_FROM, SMTP_USER e SMTP_PASSWORD configurados no servidor.</p>{% for uid,name,email in recovery_users %}<form method="post" class="grid" style="align-items:end"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="recovery_email"><input type="hidden" name="user_id" value="{{uid}}"><label>{{name}}<input type="email" name="email" value="{{email}}" placeholder="E-mail de recuperação"></label><button>Salvar e-mail</button></form>{% endfor %}<hr><div class="grid no-print" style="margin-bottom:20px"><a href="/stores" style="padding:16px;border:1px solid #648b4a;border-radius:12px">🏬 Lojas e acessos</a><a href="/reports?period=day&store=all" style="padding:16px;border:1px solid #648b4a;border-radius:12px">📊 Relatórios de todas as lojas</a></div><h3>Cadastrar loja</h3><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="store"><input name="name" placeholder="Nome da loja"><button>Cadastrar</button></form><h3>Login de filial</h3><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="user"><input name="name" placeholder="Login"><input name="password" type="password" minlength="3" placeholder="Senha 3+ caracteres" required><select name="store">{% for s in stores %}<option value="{{s.id}}">{{s.name}}</option>{% endfor %}</select><button>Criar</button></form><h3>Permissões de acesso às lojas</h3><p>Todos os usuários têm acesso por padrão. O Master pode restringir cada loja.</p><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="permission"><select name="user">{% for u in users if u.role!='admin' %}<option value="{{u.id}}">{{u.name}}</option>{% endfor %}</select><select name="store">{% for s in stores %}<option value="{{s.id}}">{{s.name}}</option>{% endfor %}</select><select name="allow"><option value="no">Bloquear acesso</option><option value="yes">Liberar acesso</option></select><button>Aplicar</button></form><h3>Bloqueios atuais</h3>{% for b in blocks %}<p>{{user_names.get(b.user_id,'Usuário')}} — {{store_names.get(b.store_id,'Loja')}} (bloqueado)</p>{% endfor %}<section id="logomarca">
+<h3>Logomarca da loja</h3>
+{% for category,message in logo_messages %}<p role="{{'alert' if category=='error' else 'status'}}">{{message}}</p>{% endfor %}
+<form method="post" enctype="multipart/form-data">
+<input type="hidden" name="csrf" value="{{csrf}}">
+<input type="hidden" name="kind" value="logo">
+<label>Loja<select id="logo-store" name="store" required>{% for s in stores %}<option value="{{s.id}}" {% if s.id==logo_store %}selected{% endif %}>{{s.name}}</option>{% endfor %}</select></label>
+{% for s in stores %}<div data-logo-preview="{{s.id}}" {% if s.id!=logo_store %}hidden{% endif %}>
+{% if s.logo %}<img src="{{s.logo}}" alt="Logomarca salva de {{s.name}}" style="display:block;max-width:220px;max-height:90px;background:white;padding:6px;border-radius:5px">
+{% else %}<p>Esta loja ainda está sem logomarca.</p>{% endif %}
+</div>{% endfor %}
+<label>Arquivo da logomarca <input type="file" name="logo_file" accept="image/png,image/jpeg,image/webp" required></label>
+<p>PNG, JPG ou WebP, até 5 MB. A imagem aparece no cabeçalho das OS desta loja.</p>
+<button type="submit">Salvar logomarca</button>
+</form>
+</section>
+<script>
+document.getElementById('logo-store').addEventListener('change', event => {
+  document.querySelectorAll('[data-logo-preview]').forEach(preview => {
+    preview.hidden = preview.dataset.logoPreview !== event.target.value;
+  });
+});
+</script>''',stores=Store.query.all(),users=User.query.all(),blocks=UserStoreBlock.query.all(),user_names={u.id:u.name for u in User.query.all()},store_names={x.id:x.name for x in Store.query.all()},recovery_users=recovery_users,logo_store=request.args.get('logo_store',type=int) or selected_store(),logo_messages=get_flashed_messages(with_categories=True))
 
 @app.route('/stores',methods=['GET','POST'])
 def stores_panel():
