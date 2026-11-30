@@ -270,28 +270,52 @@ def home():
   rows.append((order,delivery,status))
  store=db.session.get(Store,selected_store()) if selected_store() else None
  return page('Pedidos','''<style>
-.order-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
-.order-tabs a,.due-badge{border-radius:6px;padding:6px 10px;display:inline-block;font-weight:bold;text-decoration:none}
-.order-tabs a[aria-current="page"]{outline:2px solid #a6ed50;outline-offset:2px}
-.order-tabs a:not(.due-badge){border:1px solid currentColor}
-.due-badge.on_time{background:#baf277;color:#14200f}
-.due-badge.due_soon{background:#ffad66;color:#3d2008}
-.due-badge.overdue{background:#ffb5b5;color:#4d1010}
-.due-badge.unscheduled{background:#e3e7e1;color:#222}
-.orders-table button{padding:6px 10px;white-space:nowrap}
+.orders-toolbar,.orders-filters{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.orders-toolbar{margin-bottom:18px}
+.orders-store{margin:0;color:#b8cbb6}
+.orders-store strong{display:block;color:#eef7e9;font-size:17px;margin-top:3px}
+.orders-actions,.orders-switch,.orders-deadlines{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.orders-page a{font-weight:650;text-decoration:none}
+.orders-actions a,.orders-switch a,.orders-deadlines a{border-radius:7px;padding:8px 10px;line-height:1.3}
+.orders-actions .orders-new{background:#a6ed50;color:#14200f}
+.orders-filters{padding:10px;border:1px solid #415740;border-radius:10px;margin-bottom:14px;background:#162117}
+.orders-switch{margin:0;gap:3px}
+.orders-switch a{color:#bdcdb8}
+.orders-switch a[aria-current="page"]{background:#344a31;color:#f0f9e9}
+.orders-deadlines a{position:relative;color:#d6e4d1;font-size:12px}
+.orders-deadlines a[aria-current="page"]{background:#344a31;color:#f0f9e9}
+.orders-deadlines .due-badge::before{content:"";width:8px;height:8px;border-radius:50%;display:inline-block;margin-right:5px;background:var(--due-bg)}
+.due-badge.on_time{--due-bg:#baf277;--due-text:#14200f}
+.due-badge.due_soon{--due-bg:#ffad66;--due-text:#3d2008}
+.due-badge.overdue{--due-bg:#ffb5b5;--due-text:#4d1010}
+.due-badge.unscheduled{--due-bg:#e3e7e1;--due-text:#222}
+.orders-table-wrap{overflow-x:auto;border:1px solid #415740;border-radius:10px}
+.orders-table{min-width:700px;margin:0!important;border:0!important;border-radius:0!important;box-shadow:none!important}
+.orders-table th,.orders-table td{padding:12px;vertical-align:middle}
+.orders-table td:first-child a{font-variant-numeric:tabular-nums}
+.orders-table th:not(:nth-child(2)),.orders-table td:not(:nth-child(2)){white-space:nowrap}
+.orders-table .due-badge{display:inline-block;padding:4px 8px;border-radius:5px;background:var(--due-bg);color:var(--due-text);font-weight:bold;font-size:12px}
+.orders-table .orders-finish{min-height:0;padding:6px 9px;white-space:nowrap;background:transparent;border:1px solid #66875a;color:#e7f5df;box-shadow:none}
+.orders-table .orders-finish:hover{background:#344a31;color:#fff}
 </style>
-<p><b>Loja atual:</b> {{store.name if store else 'Sem acesso'}}</p>
-<div class="order-tabs"><a href="/stores">Outras lojas</a><a href="/new">+ Abrir pedido</a></div>
-<nav class="order-tabs" aria-label="Situação dos pedidos">
+<section class="orders-page" aria-label="Lista de pedidos">
+<div class="orders-toolbar">
+<p class="orders-store">Loja atual: <strong>{{store.name if store else 'Sem acesso'}}</strong></p>
+<div class="orders-actions"><a href="/stores">Outras lojas</a><a class="orders-new" href="/new">+ Abrir pedido</a></div>
+</div>
+<div class="orders-filters">
+<div class="orders-switch" role="navigation" aria-label="Situação dos pedidos">
 <a href="/" {% if not completed %}aria-current="page"{% endif %}>Em aberto</a>
 <a href="/?view=completed" {% if completed %}aria-current="page"{% endif %}>Finalizados</a>
-</nav>
+</div>
 {% if not completed %}
-<div class="order-tabs" aria-label="Prazo de entrega">
+<div class="orders-deadlines" role="navigation" aria-label="Prazo de entrega">
 <a href="/" {% if not due_filter %}aria-current="page"{% endif %}>Todos os prazos</a>
 {% for status,label in statuses.items() %}<a class="due-badge {{status}}" href="/?due={{status}}" {% if due_filter==status %}aria-current="page"{% endif %}>{{label}}</a>{% endfor %}
 </div>
 {% endif %}
+</div>
+<div class="orders-table-wrap">
 <table class="orders-table">
 <thead><tr><th>OS</th><th>Cliente</th><th>Data do pedido</th><th>Entrega</th>{% if not completed %}<th>Prazo</th>{% endif %}<th>Pagamento</th>{% if not completed %}<th>Ação</th>{% endif %}</tr></thead>
 <tbody>{% for order,delivery,status in rows %}
@@ -299,8 +323,8 @@ def home():
 <td>{{local_order_date(order.created)}}</td><td>{{delivery.strftime('%d/%m/%Y') if delivery else '—'}}</td>
 {% if not completed %}<td><span class="due-badge {{status}}">{{statuses[status]}}</span></td>{% endif %}
 <td>{{pct(order)}}% pago</td>
-{% if not completed %}<td><form method="post" action="/os/{{order.id}}/finalizar"><input type="hidden" name="csrf" value="{{csrf}}"><button type="submit">Finalizar pedido</button></form></td>{% endif %}
-</tr>{% else %}<tr><td colspan="{{5 if completed else 7}}">Nenhum pedido {{'finalizado' if completed else 'em aberto'}} neste filtro.</td></tr>{% endfor %}</tbody></table>''',
+{% if not completed %}<td><form method="post" action="/os/{{order.id}}/finalizar"><input type="hidden" name="csrf" value="{{csrf}}"><button type="submit" class="orders-finish">Finalizar pedido</button></form></td>{% endif %}
+</tr>{% else %}<tr><td colspan="{{5 if completed else 7}}">Nenhum pedido {{'finalizado' if completed else 'em aberto'}} neste filtro.</td></tr>{% endfor %}</tbody></table></div></section>''',
  rows=rows,completed=completed,due_filter=due_filter,statuses=DUE_STATUSES,
  store=store,pct=pct,local_order_date=local_order_date)
 
@@ -576,6 +600,13 @@ def detail(id):
  o=db.get_or_404(Order,id)
  if not access(o):abort(403)
  s=db.session.get(Store,o.store_id)
+ pieces=order_pieces(o)
+ category_totals={}
+ for piece in pieces:
+  quantity=sum(piece['quantities'].values())
+  if quantity:
+   category=piece['kind']
+   category_totals[category]=category_totals.get(category,0)+quantity
  return page('OS %06d'%id,'''<style>
 .os-sheet{--ink:#000;--accent:#a6ed50;--line:#d7e1d4;--soft:#f6faf3;font:12px Arial,sans-serif;color:var(--ink);background:#fff;max-width:794px;margin:auto;padding:22px;border:1px solid var(--line);border-radius:12px;print-color-adjust:exact;-webkit-print-color-adjust:exact}
 .os-sheet *{box-sizing:border-box}
@@ -596,6 +627,10 @@ def detail(id):
 .os-section{margin-top:12px}.os-notes{border:1px solid var(--line);padding:9px;min-height:38px;white-space:pre-wrap}
 .os-piece-sizes{font-size:16px;line-height:1.55;margin-top:4px}
 .os-piece-total{font-size:15px;float:right;margin-left:8px}
+.os-quantity-summary{margin-top:8px;padding:9px 12px;border:1px solid var(--line);border-left:4px solid var(--accent);background:var(--soft);break-inside:avoid}
+.os-quantity-summary dl{display:flex;gap:8px 20px;flex-wrap:wrap;margin:6px 0 0}
+.os-quantity-summary dl div{display:flex;align-items:baseline;gap:6px}
+.os-quantity-summary dd{margin:0;font-weight:bold;font-size:1.15em}
 .os-logo{max-height:44px;max-width:160px;object-fit:contain}
 @media(max-width:560px){.os-sheet{padding:12px}.os-top h1{font-size:21px}.os-gallery{grid-template-columns:1fr}.os-model img{height:200px}}
 @media print{
@@ -631,11 +666,20 @@ def detail(id):
 {% if piece.product %} · {{piece.product}}{% endif %}
 {% if piece.quantities %}<span class="os-piece-total"><b>{{piece.quantities.values()|sum}} un.</b></span><div class="os-piece-sizes">{% for size in size_options if size in piece.quantities %}{% if not loop.first %} · {% endif %}{{size}}: <b>{{piece.quantities[size]}}</b>{% endfor %}</div>{% endif %}
 {% if piece.legacy %}<div>{{piece.legacy}}</div>{% endif %}</div>
-{% endfor %}</div>
+{% endfor %}
+{% if category_totals %}
+<div class="os-quantity-summary">
+<b>Totais por categoria</b>
+<dl>{% for category,total in category_totals.items() %}<div><dt>{{category}}</dt><dd>{{total}} un.</dd></div>{% endfor %}
+<div><dt><b>Total geral</b></dt><dd>{{category_totals.values()|sum}} un.</dd></div></dl>
+{% if pieces|selectattr('legacy')|list %}<small>Totais calculados com as quantidades preenchidas por tamanho.</small>{% endif %}
+</div>
+{% endif %}
+</div>
 <div class="os-section"><div class="os-bar">OBSERVAÇÕES</div><div class="os-notes">{{o.notes}}</div></div>
 <div class="os-section"><div class="os-bar">APROVAÇÃO E PAGAMENTO</div><div class="os-fields"><div class="os-field"><b>Aprovação da arte:</b> ( ) Sim ( ) Não</div><div class="os-field"><b>Pagamento:</b> {{pct(o)}}% recebido</div></div></div>
 </div>
-<div class="no-print" style="margin-top:20px"><button onclick="window.print()">Imprimir / PDF</button> <a href="/os/{{o.id}}/edit">Editar</a><p><b>Interno:</b> R$ {{o.total}} total | R$ {{paid(o)}} recebido | R$ {{o.total-paid(o)}} restante</p><form method="post" action="/os/{{o.id}}/pay"><input type="hidden" name="csrf" value="{{csrf}}"><input name="amount" type="number" min=".01" step=".01" placeholder="Novo pagamento"><button>Registrar</button></form></div>''',o=o,s=s,pct=pct,paid=paid,pieces=order_pieces(o),size_options=SIZE_OPTIONS,art_models=order_art_models(o),local_order_date=local_order_date,delivery=delivery_date(o.delivery))
+<div class="no-print" style="margin-top:20px"><button onclick="window.print()">Imprimir / PDF</button> <a href="/os/{{o.id}}/edit">Editar</a><p><b>Interno:</b> R$ {{o.total}} total | R$ {{paid(o)}} recebido | R$ {{o.total-paid(o)}} restante</p><form method="post" action="/os/{{o.id}}/pay"><input type="hidden" name="csrf" value="{{csrf}}"><input name="amount" type="number" min=".01" step=".01" placeholder="Novo pagamento"><button>Registrar</button></form></div>''',o=o,s=s,pct=pct,paid=paid,pieces=pieces,category_totals=category_totals,size_options=SIZE_OPTIONS,art_models=order_art_models(o),local_order_date=local_order_date,delivery=delivery_date(o.delivery))
 
 @app.route('/os/<int:id>/pay',methods=['POST'])
 def pay(id):
