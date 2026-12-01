@@ -121,7 +121,7 @@ def protect():
  if request.method=='POST' and request.form.get('csrf')!=session['csrf']:
   if request.endpoint=='login':return redirect('/' if me() else '/login?expired=1',code=303)
   abort(403)
- if request.endpoint not in ('setup','login','health','forgot_password','reset_password','general_brand_image') and not me():return redirect('/login')
+ if request.endpoint not in ('setup','login','health','forgot_password','reset_password','general_brand_image','login_store_brand') and not me():return redirect('/login')
 def general_brand():
  record=db.session.get(GeneralBrand,1)
  if record:return record.logo,None
@@ -138,6 +138,11 @@ def store_brand_image(store_id):
  if not allowed_store(store_id):abort(403)
  logo=db.session.query(Store.logo).filter(Store.id==store_id).scalar()
  return brand_image_response(logo)
+
+@app.route('/login/logomarca/<int:store_id>')
+def login_store_brand(store_id):
+ store=db.get_or_404(Store,store_id)
+ return brand_image_response(store.logo or general_brand()[0])
 
 def brand_image_response(logo):
  if not logo:abort(404)
@@ -234,7 +239,7 @@ tr:hover td{background:#314332}
 }
 .site-brand{display:flex;align-items:center;gap:12px;color:#a6ed50}
 .site-brand img{display:block;width:auto;height:auto;max-height:80px;max-width:min(300px,60vw);object-fit:contain}
-</style><header><div class="site-brand">{% if has_general_logo %}<img src="{{url_for('general_brand_image')}}" alt="Logomarca geral">{% endif %}{% if not login_page or not has_general_logo %}<b>OS DSTAK</b>{% endif %}</div>{% if me and not login_page %}<nav><a href="/">Pedidos</a><a href="/new">Nova OS</a><a href="/search">Pesquisar</a><a href="/finance">Balanço</a><a href="/reports">Relatórios</a><a href="/stores">Outras Lojas</a><a href="/logomarca">Logomarca</a>{% if me.role=='admin' %}<a href="/admin">Administração</a>{% endif %}<a href="/logout">Sair</a></nav>{% endif %}</header><main><h2>{{title}}</h2>'''+body+'</main></html>'
+</style><header><div class="site-brand">{% if login_page %}<img id="login-brand" src="{{url_for('general_brand_image') if has_general_logo else ''}}" alt="Logomarca da loja" {% if not has_general_logo %}style="display:none"{% endif %}><b id="login-brand-text" {% if has_general_logo %}style="display:none"{% endif %}>OS DSTAK</b>{% else %}{% if has_general_logo %}<img src="{{url_for('general_brand_image')}}" alt="Logomarca geral">{% endif %}{% if not login_page or not has_general_logo %}<b>OS DSTAK</b>{% endif %}{% endif %}</div>{% if me and not login_page %}<nav><a href="/">Pedidos</a><a href="/new">Nova OS</a><a href="/search">Pesquisar</a><a href="/finance">Balanço</a><a href="/reports">Relatórios</a><a href="/stores">Outras Lojas</a><a href="/logomarca">Logomarca</a>{% if me.role=='admin' %}<a href="/admin">Administração</a>{% endif %}<a href="/logout">Sair</a></nav>{% endif %}</header><main><h2>{{title}}</h2>'''+body+'</main></html>'
  return render_template_string(html,title=title,me=user,has_general_logo=bool(general_logo),login_page=login_page,csrf=session['csrf'],**ctx)
 @app.route('/health')
 def health():return {'ok':True}
@@ -266,9 +271,26 @@ def login():
    return redirect('/')
   app.logger.warning('Login recusado: usuário não encontrado ou senha incorreta; banco configurado=%s', bool(os.environ.get('DATABASE_URL')))
   error='Confira a loja, o usuário e a senha e tente novamente.'
- return page('Login — OS DSTAK','''<section class="login-panel" style="max-width:440px;margin:0 auto;padding:14px 0 22px"><p style="color:#58718c;margin-top:0">Entre com seu usuário e senha para acessar as ordens de serviço.</p>{% if error %}<p role="alert" style="padding:12px;border:1px solid #d59a55;border-radius:8px;color:#ffe0ad">{{error}}</p>{% endif %}<form method="post" id="login-form"><input type="hidden" name="csrf" value="{{csrf}}"><label>Loja<select name="store_id" style="display:block;width:100%" required autofocus><option value="">Escolha a loja</option>{% for s in stores %}<option value="{{s.id}}" {% if s.id==store_id %}selected{% endif %}>{{s.name}}</option>{% endfor %}</select></label><label>Usuário<input name="name" value="{{username}}" autocomplete="username" placeholder="Digite seu usuário" required></label><label>Senha<input type="password" name="password" autocomplete="current-password" placeholder="Digite sua senha" required></label><button type="submit" style="width:100%;margin-top:12px">Entrar no sistema</button></form><p><a href="/forgot-password">Esqueci minha senha</a></p><p style="font-size:13px;color:#61748a;margin-top:22px">Ainda não tem acesso? Solicite ao administrador o cadastro do seu usuário e senha. O cadastro fica em <b>Administração → Login de filial</b>.</p></section><script>
+ return page('Login — OS DSTAK','''<section class="login-panel" style="max-width:440px;margin:0 auto;padding:14px 0 22px"><p style="color:#58718c;margin-top:0">Entre com seu usuário e senha para acessar as ordens de serviço.</p>{% if error %}<p role="alert" style="padding:12px;border:1px solid #d59a55;border-radius:8px;color:#ffe0ad">{{error}}</p>{% endif %}<form method="post" id="login-form"><input type="hidden" name="csrf" value="{{csrf}}"><label>Loja<select name="store_id" style="display:block;width:100%" required autofocus><option value="">Escolha a loja</option>{% for s in stores %}<option value="{{s.id}}" data-brand="{{url_for('login_store_brand',store_id=s.id) if s.logo else ''}}" {% if s.id==store_id %}selected{% endif %}>{{s.name}}</option>{% endfor %}</select></label><label>Usuário<input name="name" value="{{username}}" autocomplete="username" placeholder="Digite seu usuário" required></label><label>Senha<input type="password" name="password" autocomplete="current-password" placeholder="Digite sua senha" required></label><button type="submit" style="width:100%;margin-top:12px">Entrar no sistema</button></form><p><a href="/forgot-password">Esqueci minha senha</a></p><p style="font-size:13px;color:#61748a;margin-top:22px">Ainda não tem acesso? Solicite ao administrador o cadastro do seu usuário e senha. O cadastro fica em <b>Administração → Login de filial</b>.</p></section><script>
 const loginForm = document.getElementById('login-form');
 const loginButton = loginForm.querySelector('button[type="submit"]');
+const storeSelect = loginForm.querySelector('[name="store_id"]');
+const brand = document.getElementById('login-brand');
+const brandText = document.getElementById('login-brand-text');
+const generalBrand = brand.getAttribute('src');
+function updateLoginBrand(){
+ const url = storeSelect.selectedOptions[0]?.dataset.brand || generalBrand;
+ brand.style.display = url ? '' : 'none';
+ brandText.style.display = url ? 'none' : '';
+ if(url && brand.getAttribute('src') !== url) brand.src = url;
+}
+brand.addEventListener('error',()=>{
+ if(generalBrand && brand.getAttribute('src') !== generalBrand) brand.src=generalBrand;
+ else {brand.style.display='none';brandText.style.display='';}
+});
+storeSelect.addEventListener('change',updateLoginBrand);
+window.addEventListener('pageshow',updateLoginBrand);
+updateLoginBrand();
 loginForm.addEventListener('submit', () => { loginButton.disabled = true; });
 window.addEventListener('pageshow', () => { loginButton.disabled = false; });
 </script>''',error=error,username=username,stores=stores,store_id=store_id)
