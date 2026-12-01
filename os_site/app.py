@@ -36,6 +36,13 @@ class OrderFormOptions(db.Model):
 class OrderPieces(db.Model):
  order_id=db.Column(db.Integer,db.ForeignKey('order.id'),primary_key=True)
  pieces=db.Column(db.JSON,nullable=False)
+class OrderLocation(db.Model):
+ order_id=db.Column(db.Integer,db.ForeignKey('order.id'),primary_key=True)
+ stage=db.Column(db.String(40),nullable=False)
+MATERIAL_STAGES=('Design','Impressor','Produção','Disponível para retirada')
+def material_stage(o):
+ record=db.session.get(OrderLocation,o.id) if o and o.id else None
+ return record.stage if record else 'Não informado'
 class OrderCompletion(db.Model):
  order_id=db.Column(db.Integer,db.ForeignKey('order.id'),primary_key=True)
  completed_at=db.Column(db.DateTime,nullable=False,default=datetime.utcnow)
@@ -350,6 +357,7 @@ def home():
  deleted=view=='deleted'
  show_due=not (completed or deleted)
  due_filter=request.args.get('due')
+ stage_filter=request.args.get('stage','')
  today=datetime.now(BUSINESS_TIMEZONE).date()
  completion_exists=db.session.query(OrderCompletion).filter_by(order_id=Order.id).exists()
  orders=visible_orders(deleted)
@@ -362,6 +370,7 @@ def home():
   delivery=delivery_date(order.delivery)
   status=delivery_status(delivery,today)
   if show_due and due_filter in DUE_STATUSES and status!=due_filter:continue
+  if stage_filter in (*MATERIAL_STAGES,'Não informado') and material_stage(order)!=stage_filter:continue
   rows.append((order,delivery,status))
  store=db.session.get(Store,selected_store()) if selected_store() else None
  return page('Pedidos','''<style>
@@ -411,18 +420,18 @@ def home():
 </div>
 {% endif %}
 </div>
-<div class="orders-table-wrap">
+<form method="get" class="no-print"><input type="hidden" name="view" value="{{'deleted' if deleted else 'completed' if completed else ''}}"><input type="hidden" name="due" value="{{due_filter or ''}}"><label>Localização do material<select name="stage" onchange="this.form.submit()"><option value="">Todos os setores</option>{% for stage in stages %}<option {% if stage==stage_filter %}selected{% endif %}>{{stage}}</option>{% endfor %}</select></label><button>Filtrar</button></form><div class="orders-table-wrap">
 <table class="orders-table">
-<thead><tr><th>OS</th><th>Cliente</th><th>Data do pedido</th><th>Entrega</th>{% if show_due %}<th>Prazo</th>{% endif %}<th>Pagamento</th>{% if show_due or deleted %}<th>Ação</th>{% endif %}</tr></thead>
+<thead><tr><th>OS</th><th>Cliente</th><th>Localização do material</th><th>Data do pedido</th><th>Entrega</th>{% if show_due %}<th>Prazo</th>{% endif %}<th>Pagamento</th>{% if show_due or deleted %}<th>Ação</th>{% endif %}</tr></thead>
 <tbody>{% for order,delivery,status in rows %}
-<tr><td>{% if deleted %}{{'%06d'|format(order.id)}}{% else %}<a href="/os/{{order.id}}">{{'%06d'|format(order.id)}}</a>{% endif %}</td><td>{{order.client}}</td>
+<tr><td>{% if deleted %}{{'%06d'|format(order.id)}}{% else %}<a href="/os/{{order.id}}">{{'%06d'|format(order.id)}}</a>{% endif %}</td><td>{{order.client}}</td><td><span style="display:inline-block;padding:5px 8px;border:1px solid #78916e;border-radius:6px;font-weight:bold">{{material_stage(order)}}</span></td>
 <td>{{local_order_date(order.created)}}</td><td>{{delivery.strftime('%d/%m/%Y') if delivery else '—'}}</td>
 {% if show_due %}<td><span class="due-badge {{status}}">{{statuses[status]}}</span></td>{% endif %}
 <td>{{pct(order)}}% pago</td>
 {% if show_due or deleted %}<td><form method="post" action="/os/{{order.id}}/{{'restaurar' if deleted else 'finalizar'}}"><input type="hidden" name="csrf" value="{{csrf}}"><button type="submit" class="orders-finish">{{'Restaurar pedido' if deleted else 'Finalizar pedido'}}</button></form></td>{% endif %}
-</tr>{% else %}<tr><td colspan="{{7 if show_due else 6 if deleted else 5}}">Nenhum pedido {{'excluído' if deleted else 'finalizado' if completed else 'em aberto'}} neste filtro.</td></tr>{% endfor %}</tbody></table></div></section>''',
+</tr>{% else %}<tr><td colspan="{{8 if show_due else 7 if deleted else 6}}">Nenhum pedido {{'excluído' if deleted else 'finalizado' if completed else 'em aberto'}} neste filtro.</td></tr>{% endfor %}</tbody></table></div></section>''',
  rows=rows,completed=completed,deleted=deleted,show_due=show_due,due_filter=due_filter,statuses=DUE_STATUSES,
- store=store,pct=pct,local_order_date=local_order_date)
+ store=store,pct=pct,local_order_date=local_order_date,stages=(*MATERIAL_STAGES,'Não informado'),stage_filter=stage_filter,material_stage=material_stage)
 
 @app.route('/os/<int:id>/finalizar',methods=['POST'])
 def complete_order(id):
@@ -444,7 +453,7 @@ def change_order_deletion(id,restore):
  db.session.commit()
  return redirect('/?view=deleted' if restore else '/',code=303)
 
-FORM='''<form method="post" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{csrf}}"><div class="grid"><label>Atendente<input name="attendant" value="{{o.attendant if o else ''}}" required></label><label>Cliente<input name="client" value="{{o.client if o else ''}}" required></label><label>WhatsApp<input name="phone" value="{{o.phone if o else ''}}"></label><label>Data de entrega<input type="date" name="delivery" value="{{o.delivery if o else ''}}"></label></div><section aria-labelledby="pieces-title" style="margin:16px 0">
+FORM='''<form method="post" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{csrf}}"><div class="grid"><label>Atendente<input name="attendant" value="{{o.attendant if o else ''}}" required></label><label>Cliente<input name="client" value="{{o.client if o else ''}}" required></label><label>WhatsApp<input name="phone" value="{{o.phone if o else ''}}"></label><label>Data de entrega<input type="date" name="delivery" value="{{o.delivery if o else ''}}"></label><label>Localização do material<select name="material_stage" required>{% if o and current_stage=='Não informado' %}<option selected>Não informado</option>{% endif %}{% for stage in stages %}<option {% if stage==current_stage %}selected{% endif %}>{{stage}}</option>{% endfor %}</select></label></div><section aria-labelledby="pieces-title" style="margin:16px 0">
 <h3 id="pieces-title">Peças do pedido</h3>
 <p>Adicione uma peça para cada modelo e preencha as quantidades pedidas.</p>
 <div id="pieces"></div>
@@ -748,7 +757,7 @@ def submitted_art_models(raw,previous):
 def order_form(title,o=None):
  pieces=order_pieces(o)
  options=order_form_options(pieces,o.method if o else None)
- return page(title,FORM,o=o,pieces=pieces,kinds=options['kind'],products=options['product'],
+ return page(title,FORM,o=o,stages=MATERIAL_STAGES,current_stage=material_stage(o) if o else 'Design',pieces=pieces,kinds=options['kind'],products=options['product'],
              collars=options['collar'],sleeves=options['sleeve'],size_options=tuple(dict.fromkeys((*options['shirt_size'],*options['size']))),
              shirt_sizes=options['shirt_size'],other_sizes=options['size'],babylook_sizes=(*BABYLOOK_SIZES,'Babylook'),
              methods=options['method'],fabrics=options['fabric'],art_models=order_art_models(o))
@@ -773,6 +782,9 @@ def save(o):
  record=db.session.get(OrderPieces,o.id)
  if record:record.pieces=pieces
  else:db.session.add(OrderPieces(order_id=o.id,pieces=pieces))
+ stage=f.get('material_stage')
+ if stage in MATERIAL_STAGES:db.session.merge(OrderLocation(order_id=o.id,stage=stage))
+ elif stage not in (None,'Não informado'):abort(400)
  record_payments(o.id,entries)
 @app.route('/new',methods=['GET','POST'])
 def new():
@@ -1092,7 +1104,7 @@ def search():
  q=request.args.get('q','').strip();orders=[]
  if q:
   orders=[o for o in visible_orders().order_by(Order.id.desc()).all() if (q.lower() in (o.client or '').lower() or q in str(o.id).zfill(6) or (any(c.isdigit() for c in q) and re.sub(r'\D','',q) in re.sub(r'\D','',o.phone or '')))][:100]
- return page('Pesquisar OS','''<form><input name="q" value="{{q}}" placeholder="Cliente, WhatsApp ou OS"><button>Pesquisar</button></form>{% for o in orders %}<p><a href="/os/{{o.id}}">OS {{'%06d'|format(o.id)}} — {{o.client}} — {{o.phone}}</a></p>{% endfor %}''',q=q,orders=orders)
+ return page('Pesquisar OS','''<form><input name="q" value="{{q}}" placeholder="Cliente, WhatsApp ou OS"><button>Pesquisar</button></form>{% for o in orders %}<p><a href="/os/{{o.id}}">OS {{'%06d'|format(o.id)}} — {{o.client}} — {{o.phone}}</a> · <b>{{material_stage(o)}}</b></p>{% endfor %}''',q=q,orders=orders,material_stage=material_stage)
 @app.route('/finance')
 def finance():
  stores=[db.session.get(Store,selected_store())] if selected_store() else []
