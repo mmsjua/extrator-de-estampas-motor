@@ -234,7 +234,7 @@ tr:hover td{background:#314332}
 }
 .site-brand{display:flex;align-items:center;gap:12px;color:#a6ed50}
 .site-brand img{display:block;width:auto;height:auto;max-height:80px;max-width:min(300px,60vw);object-fit:contain}
-</style><header><div class="site-brand">{% if me and not login_page and active_brand_store %}{% if active_brand_store.logo %}<img src="{{url_for('store_brand_image',store_id=active_brand_store.id)}}" alt="Logomarca de {{active_brand_store.name}}">{% else %}<b>{{active_brand_store.name}}</b>{% endif %}{% else %}{% if has_general_logo %}<img src="{{url_for('general_brand_image')}}" alt="Logomarca do login">{% else %}<b>OS DSTAK</b>{% endif %}{% endif %}</div>{% if me and not login_page %}<nav><a href="/">Pedidos</a><a href="/new">Nova OS</a><a href="/search">Pesquisar</a><a href="/finance">Balanço</a><a href="/reports">Relatórios</a><a href="/stores">Outras Lojas</a><a href="/logomarca">Logomarca</a>{% if me.role=='admin' %}<a href="/admin">Administração</a>{% endif %}<a href="/logout">Sair</a></nav>{% endif %}</header><main><h2>{{title}}</h2>'''+body+'</main></html>'
+</style><header><div class="site-brand">{% if me and not login_page and active_brand_store %}{% if active_brand_store.logo %}<img src="{{url_for('store_brand_image',store_id=active_brand_store.id)}}" alt="Logomarca de {{active_brand_store.name}}">{% else %}<b>{{active_brand_store.name}}</b>{% endif %}{% else %}{% if login_page and has_general_logo %}<img src="{{url_for('general_brand_image')}}" alt="Logomarca do login">{% else %}<b>OS DSTAK</b>{% endif %}{% endif %}</div>{% if me and not login_page %}<nav><a href="/">Pedidos</a><a href="/new">Nova OS</a><a href="/search">Pesquisar</a><a href="/finance">Balanço</a><a href="/reports">Relatórios</a><a href="/stores">Outras Lojas</a><a href="/logomarca">Logomarca</a>{% if me.role=='admin' %}<a href="/admin">Administração</a>{% endif %}<a href="/logout">Sair</a></nav>{% endif %}</header><main><h2>{{title}}</h2>'''+body+'</main></html>'
  return render_template_string(html,title=title,me=user,has_general_logo=bool(general_logo),login_page=login_page,active_brand_store=active_brand_store,csrf=session['csrf'],**ctx)
 @app.route('/health')
 def health():return {'ok':True}
@@ -875,7 +875,7 @@ def detail(id):
 }
 </style>
 <div class="os-sheet{% if print_expand %} os-print-expand{% endif %}">
-<div class="os-top"><div><div class="os-brands">{% if has_general_logo %}<img class="os-logo" src="{{url_for('general_brand_image')}}" alt="Logomarca geral">{% endif %}
+<div class="os-top"><div><div class="os-brands">
 {% if show_store_logo %}<img class="os-logo" src="{{url_for('store_brand_image',store_id=s.id)}}" alt="Logomarca de {{s.name}}">{% endif %}</div><h1>ORDEM DE SERVIÇO</h1><div class="os-sub">Confecção e personalização</div></div><div class="os-number"><b>Nº DA OS</b><p>{{'%06d'|format(o.id)}}</p></div></div>
 <div class="os-fields"><div class="os-field wide"><b>Nome do cliente:</b> {{o.client}}</div><div class="os-field"><b>Telefone / WhatsApp:</b> {{o.phone}}</div><div class="os-field"><b>Atendente:</b> {{o.attendant}}</div><div class="os-field"><b>Data do pedido:</b> {{local_order_date(o.created)}}</div><div class="os-field"><b>Data de entrega:</b> {{delivery.strftime("%d/%m/%Y") if delivery else "—"}}</div></div>
 <div class="os-section os-art-section"><div class="os-bar">ARTES E MODELOS</div>
@@ -1043,7 +1043,7 @@ for (const group of document.querySelectorAll('[data-payments]')) {
  group.querySelector('[data-add-payment]').addEventListener('click', addPaymentRow);
  addPaymentRow();
 }
-</script></div>''',o=o,s=s,pct=pct,paid=paid,methods=order_form_options()['method'],payment_methods=payment_breakdown(o),pieces=pieces,category_totals=category_totals,whatsapp_url=whatsapp_url,can_delete=o.store_id==selected_store(),show_store_logo=bool(s and s.logo and s.logo!=general_logo),ordered_sizes=ordered_sizes,art_models=art_models,print_expand=print_expand,local_order_date=local_order_date,delivery=delivery_date(o.delivery))
+</script></div>''',o=o,s=s,pct=pct,paid=paid,methods=order_form_options()['method'],payment_methods=payment_breakdown(o),pieces=pieces,category_totals=category_totals,whatsapp_url=whatsapp_url,can_delete=o.store_id==selected_store(),show_store_logo=bool(s and s.logo),ordered_sizes=ordered_sizes,art_models=art_models,print_expand=print_expand,local_order_date=local_order_date,delivery=delivery_date(o.delivery))
 
 @app.route('/os/<int:id>/arquivo/<audience>/<format_name>')
 def download_order_file(id,audience,format_name):
@@ -1052,7 +1052,7 @@ def download_order_file(id,audience,format_name):
  if not access(order):abort(403)
  store=db.session.get(Store,order.store_id)
  general_logo,_=general_brand()
- logos=list(dict.fromkeys(filter(None,(general_logo,store.logo))))
+ logos=[store.logo] if store.logo else []
  delivery=delivery_date(order.delivery)
  pieces=[]
  totals={}
@@ -1222,10 +1222,10 @@ def manage_logos():
  logo=(general_brand()[0] if is_general else store.logo)
  return page('Logomarcas','''{% for category,message in messages %}<p role="{{'alert' if category=='error' else 'status'}}">{{message}}</p>{% endfor %}
  {% if is_admin %}<form method="get"><label>Logomarca a gerenciar<select name="target" onchange="this.form.submit()">
- <option value="geral" {% if is_general %}selected{% endif %}>Logomarca fixa do login</option>
+ <option value="geral" {% if is_general %}selected{% endif %}>Logomarca da página de login</option>
  {% for store in stores %}<option value="{{store.id}}" {% if store.id|string==selected %}selected{% endif %}>{{store.name}}</option>{% endfor %}
  </select></label><noscript><button type="submit">Selecionar</button></noscript></form>{% endif %}
- <h3>{{'Logomarca fixa do login' if is_general else store.name}}</h3>
+ <h3>{{'Logomarca da página de login' if is_general else store.name}}</h3><p>{{'Esta imagem aparece exclusivamente na página de login.' if is_general else 'Esta imagem identifica a empresa dentro do sistema e nas suas ordens de serviço.'}}</p>
  {% if logo %}<img src="{{logo}}" alt="Prévia da logomarca" style="max-width:min(300px,100%);max-height:100px;object-fit:contain">
  {% else %}<p>Nenhuma logomarca cadastrada.</p>{% endif %}
  <form method="post" enctype="multipart/form-data">
