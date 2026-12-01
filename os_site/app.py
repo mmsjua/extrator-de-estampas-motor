@@ -1198,8 +1198,8 @@ def admin():
 def manage_logos():
  user=me()
  is_admin=user.role=='admin'
- stores=Store.query.order_by(Store.name,Store.id).all() if is_admin else Store.query.filter_by(id=user.store_id).all()
- selected=request.values.get('target') or ('geral' if is_admin else str(user.store_id))
+ stores=Store.query.order_by(Store.name,Store.id).all() if is_admin else Store.query.filter_by(id=selected_store()).all()
+ selected=(request.form.get('target') if request.method=='POST' else request.args.get('target')) or ('geral' if is_admin else str(selected_store()))
  store=next((store for store in stores if str(store.id)==selected),None)
  is_general=selected=='geral' and is_admin
  if not is_general and store is None:abort(403)
@@ -1219,21 +1219,12 @@ def manage_logos():
    db.session.commit()
    flash('Logomarca salva.','success')
   return redirect('/logomarca?target='+selected,code=303)
- logo=(general_brand()[0] if is_general else store.logo)
  return page('Logomarcas','''{% for category,message in messages %}<p role="{{'alert' if category=='error' else 'status'}}">{{message}}</p>{% endfor %}
- {% if is_admin %}<form method="get"><label>Logomarca a gerenciar<select name="target" onchange="this.form.submit()">
- <option value="geral" {% if is_general %}selected{% endif %}>Logomarca da página de login</option>
- {% for store in stores %}<option value="{{store.id}}" {% if store.id|string==selected %}selected{% endif %}>{{store.name}}</option>{% endfor %}
- </select></label><noscript><button type="submit">Selecionar</button></noscript></form>{% endif %}
- <h3>{{'Logomarca da página de login' if is_general else store.name}}</h3><p>{{'Esta imagem aparece exclusivamente na página de login.' if is_general else 'Esta imagem identifica a empresa dentro do sistema e nas suas ordens de serviço.'}}</p>
- {% if logo %}<img src="{{logo}}" alt="Prévia da logomarca" style="max-width:min(300px,100%);max-height:100px;object-fit:contain">
- {% else %}<p>Nenhuma logomarca cadastrada.</p>{% endif %}
- <form method="post" enctype="multipart/form-data">
- <input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="target" value="{{selected}}">
- <label>Arquivo da logomarca<input type="file" name="logo_file" accept="image/png,image/jpeg,image/webp" required></label>
- <p>PNG, JPG ou WebP, até 5 MB.</p><button type="submit">Salvar logomarca</button></form>''',
- is_admin=is_admin,is_general=is_general,stores=stores,store=store,selected=selected,logo=logo,
- messages=get_flashed_messages(with_categories=True))
+ <p>Cada imagem é salva separadamente. Escolha o arquivo e salve apenas no cartão correspondente.</p>
+ {% if is_admin %}<section style="border:1px solid #78916e;border-radius:12px;padding:18px;margin:16px 0"><h3>LOGO PÁGINA LOGIN</h3><p>Exclusiva da tela de entrada.</p>{% if login_logo %}<img src="{{login_logo}}" alt="Logo do login" style="max-width:100%;max-height:100px;object-fit:contain">{% else %}<p>Sem logo cadastrada.</p>{% endif %}
+ <form method="post" action="/logomarca" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="target" value="geral"><label>Arquivo<input type="file" name="logo_file" accept="image/png,image/jpeg,image/webp" required></label><button>Salvar somente logo do login</button></form></section>{% endif %}
+ {% for st in stores %}<section style="border:1px solid #78916e;border-radius:12px;padding:18px;margin:16px 0"><h3>LOGO — {{st.name}}</h3><p>Exclusiva desta loja.</p>{% if st.logo %}<img src="{{st.logo}}" alt="Logo de {{st.name}}" style="max-width:100%;max-height:100px;object-fit:contain">{% else %}<p>Sem logo cadastrada.</p>{% endif %}
+ <form method="post" action="/logomarca" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="target" value="{{st.id}}"><label>Arquivo<input type="file" name="logo_file" accept="image/png,image/jpeg,image/webp" required></label><button>Salvar somente logo de {{st.name}}</button></form></section>{% endfor %}''',is_admin=is_admin,stores=stores,login_logo=general_brand()[0],messages=get_flashed_messages(with_categories=True))
 
 @app.route('/stores',methods=['GET','POST'])
 def stores_panel():
