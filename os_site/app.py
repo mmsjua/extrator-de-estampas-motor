@@ -1153,6 +1153,16 @@ def admin():
    db.session.commit()
    return redirect('/admin')
   if f.get('kind')=='store':db.session.add(Store(name=f['name']))
+  elif f.get('kind')=='permissions':
+   u=db.get_or_404(User,int(f['user']))
+   if u.role=='admin':abort(400)
+   stores=Store.query.all()
+   allowed={int(x) for x in f.getlist('allowed')}
+   if not allowed or not allowed.issubset({x.id for x in stores}):abort(400)
+   for store in stores:
+    block=UserStoreBlock.query.filter_by(user_id=u.id,store_id=store.id).first()
+    if store.id in allowed and block:db.session.delete(block)
+    elif store.id not in allowed and not block:db.session.add(UserStoreBlock(user_id=u.id,store_id=store.id))
   elif f.get('kind')=='permission':
    uid=int(f['user']);sid=int(f['store'])
    u=db.get_or_404(User,uid);db.get_or_404(Store,sid)
@@ -1164,8 +1174,25 @@ def admin():
    if len(f.get('password',''))<3:abort(400)
    db.session.add(User(name=f['name'],password=generate_password_hash(f['password']),store_id=int(f['store'])))
   db.session.commit();return redirect('/admin')
- recovery_users=[(u.id,u.name,(RecoveryEmail.query.filter_by(user_id=u.id).first().email if RecoveryEmail.query.filter_by(user_id=u.id).first() else '')) for u in User.query.order_by(User.name).all()]
- return page('Administração','''<p><a href="/admin/formulario">Gerenciar opções do formulário de pedidos</a></p><h3>E-mails para recuperação de senha</h3><p>O envio utiliza SMTP_HOST, SMTP_PORT, SMTP_FROM, SMTP_USER e SMTP_PASSWORD configurados no servidor.</p>{% for uid,name,email in recovery_users %}<form method="post" class="grid" style="align-items:end"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="recovery_email"><input type="hidden" name="user_id" value="{{uid}}"><label>{{name}}<input type="email" name="email" value="{{email}}" placeholder="E-mail de recuperação"></label><button>Salvar e-mail</button></form>{% endfor %}<hr><div class="grid no-print" style="margin-bottom:20px"><a href="/stores" style="padding:16px;border:1px solid #648b4a;border-radius:12px">🏬 Lojas e acessos</a><a href="/reports?period=day&store=all" style="padding:16px;border:1px solid #648b4a;border-radius:12px">📊 Relatórios de todas as lojas</a></div><h3>Cadastrar loja</h3><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="store"><input name="name" placeholder="Nome da loja"><button>Cadastrar</button></form><h3>Login de filial</h3><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="user"><input name="name" placeholder="Login"><input name="password" type="password" minlength="3" placeholder="Senha 3+ caracteres" required><select name="store">{% for s in stores %}<option value="{{s.id}}">{{s.name}}</option>{% endfor %}</select><button>Criar</button></form><h3>Permissões de acesso às lojas</h3><p>Todos os usuários têm acesso por padrão. O Master pode restringir cada loja.</p><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="permission"><select name="user">{% for u in users if u.role!='admin' %}<option value="{{u.id}}">{{u.name}}</option>{% endfor %}</select><select name="store">{% for s in stores %}<option value="{{s.id}}">{{s.name}}</option>{% endfor %}</select><select name="allow"><option value="no">Bloquear acesso</option><option value="yes">Liberar acesso</option></select><button>Aplicar</button></form><h3>Bloqueios atuais</h3>{% for b in blocks %}<p>{{user_names.get(b.user_id,'Usuário')}} — {{store_names.get(b.store_id,'Loja')}} (bloqueado)</p>{% endfor %}<section id="logomarca"><h3>Logomarcas</h3><p><a href="/logomarca">Gerenciar a logo geral e as logos das lojas</a></p></section>''',stores=Store.query.all(),users=User.query.all(),blocks=UserStoreBlock.query.all(),user_names={u.id:u.name for u in User.query.all()},store_names={x.id:x.name for x in Store.query.all()},recovery_users=recovery_users)
+ stores=Store.query.order_by(Store.name).all()
+ users=User.query.order_by(User.name).all()
+ access={u.id:[st.id for st in stores if user_can_access_store(u,st.id)] for u in users}
+ emails={e.user_id:e.email for e in RecoveryEmail.query.all()}
+ return page('Administração de usuários','''<style>
+ .access-card{border:1px solid #78916e;border-radius:12px;padding:18px;margin:14px 0}
+ .access-card h3{margin:0 0 8px}.access-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin:12px 0}
+ .access-options label{display:flex;align-items:center;gap:8px;padding:10px;border:1px solid #78916e;border-radius:8px;margin:0}
+ .access-options input{width:auto!important;margin:0}.access-card details{margin-top:12px}.access-card summary{cursor:pointer}
+ </style><p>Consulte e altere os acessos de cada funcionário em um único lugar.</p>
+ <div class="grid"><a href="/admin/formulario">Configurar formulários</a><a href="/logomarca">Logomarcas</a><a href="/stores">Lojas</a><a href="/reports?period=day&store=all">Relatórios gerais</a></div>
+ <details class="access-card"><summary><b>+ Cadastrar usuário</b></summary><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="user"><label>Login<input name="name" required></label><label>Senha<input name="password" type="password" minlength="3" required></label><label>Loja principal<select name="store">{% for st in stores %}<option value="{{st.id}}">{{st.name}}</option>{% endfor %}</select></label><p>O cadastro atual libera todas as lojas inicialmente. Revise os acessos abaixo após criar.</p><button>Criar usuário</button></form></details>
+ <h3>Usuários cadastrados ({{users|length}})</h3>
+ {% for u in users %}<section class="access-card"><h3>{{u.name}} — {{'Master' if u.role=='admin' else 'Funcionário'}}</h3><p>Loja principal: {% for st in stores if st.id==u.store_id %}{{st.name}}{% endfor %} · {{access[u.id]|length}} de {{stores|length}} lojas liberadas</p>
+ <form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="permissions"><input type="hidden" name="user" value="{{u.id}}">
+ <b>Lojas autorizadas</b><div class="access-options">{% for st in stores %}<label><input type="checkbox" name="allowed" value="{{st.id}}" {% if st.id in access[u.id] %}checked{% endif %} {% if u.role=='admin' %}disabled{% endif %}>{{st.name}} — {{'Liberada' if st.id in access[u.id] else 'Bloqueada'}}</label>{% endfor %}</div>
+ {% if u.role=='admin' %}<p>Master: acesso geral e administração.</p>{% else %}<p>Funcionário: pedidos e recursos operacionais conforme as regras atuais do sistema. Administração geral bloqueada. Mantenha pelo menos uma loja selecionada.</p><button>Salvar acessos de {{u.name}}</button>{% endif %}</form>
+ <details><summary>E-mail de recuperação</summary><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="recovery_email"><input type="hidden" name="user_id" value="{{u.id}}"><label>E-mail<input type="email" name="email" value="{{emails.get(u.id,'')}}"></label><button>Salvar e-mail</button></form></details></section>{% endfor %}
+ <details class="access-card"><summary>+ Cadastrar loja</summary><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="store"><label>Nome da loja<input name="name" required></label><button>Cadastrar</button></form></details>''',stores=stores,users=users,access=access,emails=emails)
 
 @app.route('/logomarca',methods=['GET','POST'])
 def manage_logos():
