@@ -241,7 +241,11 @@ tr:hover td{background:#314332}
 }
 .site-brand{display:flex;align-items:center;gap:12px;color:#a6ed50}
 .site-brand img{display:block;width:auto;height:auto;max-height:80px;max-width:min(300px,60vw);object-fit:contain}
-</style><header><div class="site-brand">{% if me and not login_page and active_brand_store %}{% if active_brand_store.logo %}<img src="{{url_for('store_brand_image',store_id=active_brand_store.id)}}" alt="Logomarca de {{active_brand_store.name}}">{% else %}<b>{{active_brand_store.name}}</b>{% endif %}{% else %}{% if login_page and has_general_logo %}<img src="{{url_for('general_brand_image')}}" alt="Logomarca do login">{% else %}<b>OS DSTAK</b>{% endif %}{% endif %}</div>{% if me and not login_page %}<nav><a href="/">Pedidos</a><a href="/new">Nova OS</a><a href="/search">Pesquisar</a><a href="/finance">Balanço</a><a href="/reports">Relatórios</a><a href="/stores">Outras Lojas</a><a href="/logomarca">Logomarca</a>{% if me.role=='admin' %}<a href="/admin">Administração</a>{% endif %}<a href="/logout">Sair</a></nav>{% endif %}</header><main><h2>{{title}}</h2>'''+body+'</main></html>'
+@media screen{
+body{color-scheme:dark}header{padding:16px clamp(16px,4vw,48px)}main{max-width:1320px;margin:22px auto;padding:24px;width:calc(100% - 32px);box-sizing:border-box}nav a{border-radius:8px;text-decoration:none;padding:10px 12px}nav a[aria-current=page]{background:#354b2a;color:#d9ffb1;outline:1px solid #71984e}nav a[href='/new']{background:#a6ed50;color:#14200f;font-weight:800}nav a[href='/logout']{margin-left:auto}label{font-weight:650}input,select,textarea{color:#eef7e9!important;-webkit-text-fill-color:#eef7e9!important}label input,label select,label textarea,main input:not([type=hidden]){color:#eef7e9!important;-webkit-text-fill-color:#eef7e9!important}input[type=checkbox],input[type=radio]{accent-color:#a6ed50;min-height:0}a:focus-visible,button:focus-visible{outline:3px solid #a6ed50;outline-offset:3px}.stage-form{display:flex;gap:6px;align-items:center;margin:0}.stage-form select{font-size:13px;min-height:36px;padding:6px;max-width:210px}.stage-form button{font-size:12px;min-height:36px;padding:6px 10px}.stage-filter{display:flex;align-items:end;gap:10px;flex-wrap:wrap;margin:12px 0}.stage-filter label{margin:0;min-width:220px}.stage-filter button{min-height:42px}.order-client{font-weight:700}.store-caption{font-size:13px;color:#c0d5b9}.orders-table td{vertical-align:middle}
+@media(max-width:700px){main{width:calc(100% - 16px);padding:14px;margin:10px auto}nav a{padding:8px}nav a[href='/logout']{margin-left:0}.stage-filter label{min-width:0;flex:1}.stage-form select{max-width:180px}}
+}
+</style><header><div class="site-brand">{% if me and not login_page and active_brand_store %}{% if active_brand_store.logo %}<img src="{{url_for('store_brand_image',store_id=active_brand_store.id)}}" alt="Logomarca de {{active_brand_store.name}}">{% else %}<b>{{active_brand_store.name}}</b>{% endif %}{% else %}{% if login_page and has_general_logo %}<img src="{{url_for('general_brand_image')}}" alt="Logomarca do login">{% else %}<b>OS DSTAK</b>{% endif %}{% endif %}</div>{% if me and not login_page %}{% if active_brand_store %}<div class="store-caption">Loja atual: {{active_brand_store.name}}</div>{% endif %}<nav aria-label="Menu principal"><a href="/" {% if request.path=="/" %}aria-current="page"{% endif %}>Pedidos</a><a href="/new" {% if request.path=="/new" %}aria-current="page"{% endif %}>+ Nova OS</a><a href="/search" {% if request.path=="/search" %}aria-current="page"{% endif %}>Pesquisar</a><a href="/finance">Balanço</a><a href="/reports">Relatórios</a><a href="/stores">Outras Lojas</a><a href="/logomarca">Logomarca</a>{% if me.role=='admin' %}<a href="/admin">Administração</a>{% endif %}<a href="/logout">Sair</a></nav>{% endif %}</header><main><h2>{{title}}</h2>'''+body+'</main></html>'
  return render_template_string(html,title=title,me=user,has_general_logo=bool(general_logo),login_page=login_page,active_brand_store=active_brand_store,csrf=session['csrf'],**ctx)
 @app.route('/health')
 def health():return {'ok':True}
@@ -420,11 +424,11 @@ def home():
 </div>
 {% endif %}
 </div>
-<form method="get" class="no-print"><input type="hidden" name="view" value="{{'deleted' if deleted else 'completed' if completed else ''}}"><input type="hidden" name="due" value="{{due_filter or ''}}"><label>Localização do material<select name="stage" onchange="this.form.submit()"><option value="">Todos os setores</option>{% for stage in stages %}<option {% if stage==stage_filter %}selected{% endif %}>{{stage}}</option>{% endfor %}</select></label><button>Filtrar</button></form><div class="orders-table-wrap">
+<form method="get" class="no-print stage-filter"><input type="hidden" name="view" value="{{'deleted' if deleted else 'completed' if completed else ''}}"><input type="hidden" name="due" value="{{due_filter or ''}}"><label>Localização do material<select name="stage" onchange="this.form.submit()"><option value="">Todos os setores</option>{% for stage in stages %}<option {% if stage==stage_filter %}selected{% endif %}>{{stage}}</option>{% endfor %}</select></label><button>Filtrar</button></form><div class="orders-table-wrap">
 <table class="orders-table">
 <thead><tr><th>OS</th><th>Cliente</th><th>Localização do material</th><th>Data do pedido</th><th>Entrega</th>{% if show_due %}<th>Prazo</th>{% endif %}<th>Pagamento</th>{% if show_due or deleted %}<th>Ação</th>{% endif %}</tr></thead>
 <tbody>{% for order,delivery,status in rows %}
-<tr><td>{% if deleted %}{{'%06d'|format(order.id)}}{% else %}<a href="/os/{{order.id}}">{{'%06d'|format(order.id)}}</a>{% endif %}</td><td>{{order.client}}</td><td><span style="display:inline-block;padding:5px 8px;border:1px solid #78916e;border-radius:6px;font-weight:bold">{{material_stage(order)}}</span></td>
+<tr><td>{% if deleted %}{{'%06d'|format(order.id)}}{% else %}<a href="/os/{{order.id}}">{{'%06d'|format(order.id)}}</a>{% endif %}</td><td>{% if deleted %}{{order.client}}{% else %}<a class="order-client" href="/os/{{order.id}}">{{order.client}}</a>{% endif %}</td><td>{% if show_due %}<form class="stage-form" method="post" action="/os/{{order.id}}/localizacao"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="due" value="{{due_filter or ''}}"><input type="hidden" name="filter_stage" value="{{stage_filter}}"><select name="stage" aria-label="Localização da OS {{order.id}}">{% for stage in stages %}<option {% if stage==material_stage(order) %}selected{% endif %}>{{stage}}</option>{% endfor %}</select><button type="submit">Salvar</button></form>{% else %}{{material_stage(order)}}{% endif %}</td>
 <td>{{local_order_date(order.created)}}</td><td>{{delivery.strftime('%d/%m/%Y') if delivery else '—'}}</td>
 {% if show_due %}<td><span class="due-badge {{status}}">{{statuses[status]}}</span></td>{% endif %}
 <td>{{pct(order)}}% pago</td>
@@ -432,6 +436,17 @@ def home():
 </tr>{% else %}<tr><td colspan="{{8 if show_due else 7 if deleted else 6}}">Nenhum pedido {{'excluído' if deleted else 'finalizado' if completed else 'em aberto'}} neste filtro.</td></tr>{% endfor %}</tbody></table></div></section>''',
  rows=rows,completed=completed,deleted=deleted,show_due=show_due,due_filter=due_filter,statuses=DUE_STATUSES,
  store=store,pct=pct,local_order_date=local_order_date,stages=(*MATERIAL_STAGES,'Não informado'),stage_filter=stage_filter,material_stage=material_stage)
+
+@app.route('/os/<int:id>/localizacao',methods=['POST'])
+def change_material_stage(id):
+ order=order_query().filter_by(id=id).with_for_update().first_or_404()
+ if order.store_id!=selected_store() or not access(order):abort(403)
+ if db.session.get(OrderCompletion,id):abort(400)
+ stage=request.form.get('stage')
+ if stage not in MATERIAL_STAGES:abort(400)
+ db.session.merge(OrderLocation(order_id=id,stage=stage))
+ db.session.commit()
+ return redirect(url_for('home',due=request.form.get('due',''),stage=request.form.get('filter_stage','')),code=303)
 
 @app.route('/os/<int:id>/finalizar',methods=['POST'])
 def complete_order(id):
