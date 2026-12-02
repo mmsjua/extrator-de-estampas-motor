@@ -14,6 +14,7 @@ url=os.environ.get('DATABASE_URL','sqlite:////tmp/sistema-os-demo.db')
 if url.startswith('postgres://'):url='postgresql+psycopg://'+url[11:]
 if url.startswith('postgresql://'):url='postgresql+psycopg://'+url[13:]
 app.config.update(SQLALCHEMY_DATABASE_URI=url,SQLALCHEMY_TRACK_MODIFICATIONS=False,SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SECURE=True,SESSION_COOKIE_SAMESITE='Lax',MAX_CONTENT_LENGTH=7000000,MAX_FORM_MEMORY_SIZE=7000000)
+app.config.update(PERMANENT_SESSION_LIFETIME=timedelta(days=365),SESSION_REFRESH_EACH_REQUEST=True)
 db=SQLAlchemy(app)
 class Store(db.Model):
  id=db.Column(db.Integer,primary_key=True);name=db.Column(db.String(100));logo=db.Column(db.Text)
@@ -311,6 +312,7 @@ def login():
     p=UserSettings(user_id=u.id);db.session.add(p);db.session.flush()
    p.last_login=datetime.utcnow()
    session.update(uid=u.id,active_store=store_id,version=p.session_version)
+   session.permanent=True
    activity('Entrou no sistema');db.session.commit()
    return redirect('/')
   app.logger.warning('Login recusado: usuário não encontrado ou senha incorreta; banco configurado=%s', bool(os.environ.get('DATABASE_URL')))
