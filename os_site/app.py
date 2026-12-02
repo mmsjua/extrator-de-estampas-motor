@@ -22,6 +22,32 @@ class GeneralBrand(db.Model):
  logo=db.Column(db.Text,nullable=False)
 class User(db.Model):
  id=db.Column(db.Integer,primary_key=True);name=db.Column(db.String(80),unique=True);password=db.Column(db.String(255));store_id=db.Column(db.Integer);role=db.Column(db.String(15),default='loja')
+class UserSettings(db.Model):
+ user_id=db.Column(db.Integer,primary_key=True)
+ active=db.Column(db.Boolean,nullable=False,default=True)
+ profile=db.Column(db.String(30),nullable=False,default='Atendente')
+ last_login=db.Column(db.DateTime)
+ permissions=db.Column(db.JSON)
+ session_version=db.Column(db.Integer,nullable=False,default=0)
+class AdminActivity(db.Model):
+ id=db.Column(db.Integer,primary_key=True)
+ user_id=db.Column(db.Integer)
+ actor=db.Column(db.String(80))
+ action=db.Column(db.String(150))
+ created=db.Column(db.DateTime,default=datetime.utcnow)
+PERMISSIONS={'orders':'Visualizar pedidos','new':'Abrir pedidos','edit':'Editar pedidos','delete':'Excluir/restaurar pedidos','finish':'Finalizar pedidos','stage':'Alterar localização','pay':'Registrar pagamentos','finance':'Balanço','reports':'Relatórios','logos':'Alterar logomarcas','stores':'Alternar lojas'}
+PROFILES={'Gerente':list(PERMISSIONS),'Atendente':['orders','new','edit','stage','pay'],'Designer':['orders','stage'],'Impressor':['orders','stage'],'Produção':['orders','stage','finish'],'Financeiro':['orders','pay','finance','reports']}
+def settings_for(u):
+ return db.session.get(UserSettings,u.id) if u else None
+def can(permission):
+ u=me()
+ if not u:return False
+ if u.role=='admin':return True
+ p=settings_for(u)
+ return not p or p.permissions is None or permission in p.permissions
+def activity(action):
+ u=me()
+ if u:db.session.add(AdminActivity(user_id=u.id,actor=u.name,action=action))
 class UserStoreBlock(db.Model):
  id=db.Column(db.Integer,primary_key=True)
  user_id=db.Column(db.Integer,nullable=False)
@@ -65,11 +91,15 @@ class RecoveryToken(db.Model):
  digest=db.Column(db.String(64),unique=True,nullable=False)
  expires=db.Column(db.DateTime,nullable=False)
 with app.app_context():db.create_all()
-def me():return db.session.get(User,session.get('uid')) if session.get('uid') else None
+def me():
+ u=db.session.get(User,session.get('uid')) if session.get('uid') else None
+ p=settings_for(u)
+ if p and (not p.active or session.get('version',0)!=p.session_version):return None
+ return u
 def allowed_store(store_id):
  return user_can_access_store(me(),store_id)
 def user_can_access_store(user,store_id):
- return bool(user and store_id is not None and db.session.get(Store,store_id) and (user.role=='admin' or not UserStoreBlock.query.filter_by(user_id=user.id,store_id=store_id).first()))
+ return bool(user and store_id is not None and db.session.get(Store,store_id) and (not settings_for(user) or settings_for(user).active) and (user.role=='admin' or not UserStoreBlock.query.filter_by(user_id=user.id,store_id=store_id).first()))
 def selected_store():
  u=me()
  if not u:return None
@@ -129,6 +159,9 @@ def protect():
   if request.endpoint=='login':return redirect('/' if me() else '/login?expired=1',code=303)
   abort(403)
  if request.endpoint not in ('setup','login','health','forgot_password','reset_password','general_brand_image') and not me():return redirect('/login')
+ gates={'home':'orders','detail':'orders','search':'orders','download_order_file':'orders','new':'new','edit':'edit','change_order_deletion':'delete','complete_order':'finish','change_material_stage':'stage','pay':'pay','finance':'finance','reports':'reports','manage_logos':'logos','stores_panel':'stores'}
+ permission=gates.get(request.endpoint)
+ if permission and not can(permission):abort(403)
 def general_brand():
  record=db.session.get(GeneralBrand,1)
  if record:return record.logo,None
@@ -273,7 +306,12 @@ def login():
   u=User.query.filter(db.func.lower(User.name)==username.lower()).first()
   if u and check_password_hash(u.password,request.form.get('password','')) and user_can_access_store(u,store_id):
    session.clear()
-   session.update(uid=u.id,active_store=store_id)
+   p=settings_for(u)
+   if not p:
+    p=UserSettings(user_id=u.id);db.session.add(p);db.session.flush()
+   p.last_login=datetime.utcnow()
+   session.update(uid=u.id,active_store=store_id,version=p.session_version)
+   activity('Entrou no sistema');db.session.commit()
    return redirect('/')
   app.logger.warning('Login recusado: usuário não encontrado ou senha incorreta; banco configurado=%s', bool(os.environ.get('DATABASE_URL')))
   error='Confira a loja, o usuário e a senha e tente novamente.'
@@ -1168,6 +1206,32 @@ def admin():
  if me().role!='admin':abort(403)
  if request.method=='POST':
   f=request.form
+  if f.get('kind') in ('account','profile','password','active'):
+   u=db.get_or_404(User,f.get('user',type=int))
+   p=settings_for(u)
+   if not p:p=UserSettings(user_id=u.id);db.session.add(p);db.session.flush()
+   kind=f['kind']
+   if kind=='account':
+    name=f.get('name','').strip();sid=f.get('store',type=int)
+    if not name or len(name)>80 or not db.session.get(Store,sid) or User.query.filter(db.func.lower(User.name)==name.lower(),User.id!=u.id).first():
+     flash('Login inválido ou já utilizado.','error');return redirect('/admin')
+    u.name=name;u.store_id=sid
+   elif kind=='profile':
+    if u.role=='admin':abort(400)
+    profile=f.get('profile')
+    permissions=f.getlist('permissions')
+    if profile not in PROFILES or not set(permissions).issubset(PERMISSIONS) or 'orders' not in permissions:abort(400)
+    p.profile=profile;p.permissions=permissions
+   elif kind=='password':
+    if len(f.get('password',''))<3:abort(400)
+    u.password=generate_password_hash(f['password']);p.session_version+=1
+    RecoveryToken.query.filter_by(user_id=u.id).delete()
+    if u.id==me().id:session['version']=p.session_version
+   elif kind=='active':
+    if u.role=='admin':abort(400)
+    p.active=not p.active;p.session_version+=1
+   activity('Alterou '+kind+' de '+u.name);db.session.commit()
+   flash('Alteração salva.','success');return redirect('/admin')
   if f.get('kind')=='recovery_email':
    user=db.session.get(User,int(f.get('user_id','0')))
    if not user:abort(404)
@@ -1179,7 +1243,10 @@ def admin():
    elif email:db.session.add(RecoveryEmail(user_id=user.id,email=email))
    db.session.commit()
    return redirect('/admin')
-  if f.get('kind')=='store':db.session.add(Store(name=f['name']))
+  if f.get('kind')=='store':
+   st=Store(name=f['name']);db.session.add(st);db.session.flush()
+   for u in User.query.filter(User.role!='admin').all():db.session.add(UserStoreBlock(user_id=u.id,store_id=st.id))
+   activity('Cadastrou loja '+st.name)
   elif f.get('kind')=='permissions':
    u=db.get_or_404(User,int(f['user']))
    if u.role=='admin':abort(400)
@@ -1199,7 +1266,15 @@ def admin():
    elif f.get('allow')=='no' and not block:db.session.add(UserStoreBlock(user_id=uid,store_id=sid))
   elif f.get('kind')=='user':
    if len(f.get('password',''))<3:abort(400)
-   db.session.add(User(name=f['name'],password=generate_password_hash(f['password']),store_id=int(f['store'])))
+   name=f.get('name','').strip();sid=f.get('store',type=int)
+   if not name or len(name)>80 or not db.session.get(Store,sid) or User.query.filter(db.func.lower(User.name)==name.lower()).first():
+    flash('Login inválido ou já utilizado.','error');return redirect('/admin')
+   u=User(name=name,password=generate_password_hash(f['password']),store_id=sid)
+   db.session.add(u);db.session.flush()
+   db.session.add(UserSettings(user_id=u.id,profile='Atendente',permissions=PROFILES['Atendente']))
+   for st in Store.query.all():
+    if st.id!=sid:db.session.add(UserStoreBlock(user_id=u.id,store_id=st.id))
+   activity('Cadastrou '+name)
   db.session.commit();return redirect('/admin')
  stores=Store.query.order_by(Store.name).all()
  users=User.query.order_by(User.name).all()
@@ -1212,14 +1287,22 @@ def admin():
  .access-options input{width:auto!important;margin:0}.access-card details{margin-top:12px}.access-card summary{cursor:pointer}
  </style><p>Consulte e altere os acessos de cada funcionário em um único lugar.</p>
  <div class="grid"><a href="/admin/formulario">Configurar formulários</a><a href="/logomarca">Logomarcas</a><a href="/stores">Lojas</a><a href="/reports?period=day&store=all">Relatórios gerais</a></div>
- <details class="access-card"><summary><b>+ Cadastrar usuário</b></summary><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="user"><label>Login<input name="name" required></label><label>Senha<input name="password" type="password" minlength="3" required></label><label>Loja principal<select name="store">{% for st in stores %}<option value="{{st.id}}">{{st.name}}</option>{% endfor %}</select></label><p>O cadastro atual libera todas as lojas inicialmente. Revise os acessos abaixo após criar.</p><button>Criar usuário</button></form></details>
- <h3>Usuários cadastrados ({{users|length}})</h3>
- {% for u in users %}<section class="access-card"><h3>{{u.name}} — {{'Master' if u.role=='admin' else 'Funcionário'}}</h3><p>Loja principal: {% for st in stores if st.id==u.store_id %}{{st.name}}{% endfor %} · {{access[u.id]|length}} de {{stores|length}} lojas liberadas</p>
+ <details class="access-card"><summary><b>+ Cadastrar usuário</b></summary><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="user"><label>Login<input name="name" required></label><label>Senha<input name="password" type="password" minlength="3" required></label><label>Loja principal<select name="store">{% for st in stores %}<option value="{{st.id}}">{{st.name}}</option>{% endfor %}</select></label><p>Novos funcionários recebem acesso somente à loja principal e perfil Atendente.</p><button>Criar usuário</button></form></details>
+ <div class="grid"><section class="access-card"><h3>{{users|length}} usuários</h3>{{stores|length}} lojas cadastradas</section><section class="access-card"><h3>{{users|selectattr('role','equalto','admin')|list|length}} Master</h3>Controle administrativo</section></div>
+ {% for category,message in messages %}<p role="status">{{message}}</p>{% endfor %}
+ <h3>Usuários cadastrados ({{users|length}})</h3><label>Pesquisar funcionário<input id="user-search" placeholder="Nome ou login"></label>
+ <script>document.getElementById('user-search').addEventListener('input',e=>document.querySelectorAll('[data-user]').forEach(c=>c.hidden=!c.dataset.user.toLowerCase().includes(e.target.value.toLowerCase())))</script>
+ {% for u in users %}<section class="access-card" data-user="{{u.name}}">{% set p=settings_for(u) %}<h3>{{u.name}} — {{'Master' if u.role=='admin' else 'Funcionário'}}</h3><p>Loja principal: {% for st in stores if st.id==u.store_id %}{{st.name}}{% endfor %} · {{access[u.id]|length}} de {{stores|length}} lojas liberadas</p>
  <form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="permissions"><input type="hidden" name="user" value="{{u.id}}">
  <b>Lojas autorizadas</b><div class="access-options">{% for st in stores %}<label><input type="checkbox" name="allowed" value="{{st.id}}" {% if st.id in access[u.id] %}checked{% endif %} {% if u.role=='admin' %}disabled{% endif %}>{{st.name}} — {{'Liberada' if st.id in access[u.id] else 'Bloqueada'}}</label>{% endfor %}</div>
  {% if u.role=='admin' %}<p>Master: acesso geral e administração.</p>{% else %}<p>Funcionário: pedidos e recursos operacionais conforme as regras atuais do sistema. Administração geral bloqueada. Mantenha pelo menos uma loja selecionada.</p><button>Salvar acessos de {{u.name}}</button>{% endif %}</form>
+ <p>{{'Desativado' if p and not p.active else 'Ativo'}} · Último acesso: {{p.last_login.strftime('%d/%m/%Y %H:%M UTC') if p and p.last_login else 'Não registrado'}}</p>
+ <details><summary>Editar cadastro</summary><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="account"><input type="hidden" name="user" value="{{u.id}}"><label>Login<input name="name" value="{{u.name}}" required></label><label>Loja principal<select name="store">{% for st in stores %}<option value="{{st.id}}" {% if st.id==u.store_id %}selected{% endif %}>{{st.name}}</option>{% endfor %}</select></label><button>Salvar cadastro</button></form></details>
+ {% if u.role!='admin' %}<details><summary>Perfil e permissões</summary><form method="post" onsubmit="return confirm('Salvar permissões deste funcionário?')"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="profile"><input type="hidden" name="user" value="{{u.id}}"><label>Perfil<select name="profile" onchange="const values=JSON.parse(this.selectedOptions[0].dataset.permissions);this.form.querySelectorAll('[name=permissions]').forEach(c=>c.checked=values.includes(c.value))">{% for name,keys in profiles.items() %}<option data-permissions='{{keys|tojson}}' {% if p and p.profile==name %}selected{% endif %}>{{name}}</option>{% endfor %}</select></label><div class="access-options">{% for key,label in permissions.items() %}<label><input type="checkbox" name="permissions" value="{{key}}" {% if not p or p.permissions is none or key in p.permissions %}checked{% endif %}>{{label}}</label>{% endfor %}</div><p>Visualizar pedidos é obrigatório. Valores dentro da OS ainda são visíveis.</p><button>Salvar permissões</button></form></details>
+ <form method="post" onsubmit="return confirm('Alterar situação do usuário?')"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="active"><input type="hidden" name="user" value="{{u.id}}"><button>{{'Ativar usuário' if p and not p.active else 'Desativar usuário'}}</button></form>{% endif %}
+ <details><summary>Redefinir senha</summary><form method="post" onsubmit="return confirm('Redefinir senha e encerrar sessões anteriores?')"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="password"><input type="hidden" name="user" value="{{u.id}}"><label>Nova senha<input type="password" name="password" minlength="3" required autocomplete="new-password"></label><button>Redefinir senha</button></form></details>
  <details><summary>E-mail de recuperação</summary><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="recovery_email"><input type="hidden" name="user_id" value="{{u.id}}"><label>E-mail<input type="email" name="email" value="{{emails.get(u.id,'')}}"></label><button>Salvar e-mail</button></form></details></section>{% endfor %}
- <details class="access-card"><summary>+ Cadastrar loja</summary><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="store"><label>Nome da loja<input name="name" required></label><button>Cadastrar</button></form></details>''',stores=stores,users=users,access=access,emails=emails)
+ <details class="access-card"><summary>+ Cadastrar loja</summary><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="store"><label>Nome da loja<input name="name" required></label><button>Cadastrar</button></form></details>''',stores=stores,users=users,access=access,emails=emails,settings_for=settings_for,profiles=PROFILES,permissions=PERMISSIONS,messages=get_flashed_messages(with_categories=True))
 
 @app.route('/logomarca',methods=['GET','POST'])
 def manage_logos():
