@@ -1186,8 +1186,8 @@ def detail(id):
  .os-print-expand:has(.os-gallery) .os-notes-section{flex:0 0 auto}
  .os-print-expand .os-notes{flex:1}
  .no-print{display:none!important}
- main:has(>.os-sheet){margin:0!important;padding:0!important;border:0!important;overflow:visible!important}
- .os-sheet.os-auto-fit{display:block!important;min-height:0;width:192mm!important;max-width:none!important;margin:0!important;zoom:var(--print-fit,1);overflow:visible!important}
+ main:has(>.os-sheet){width:194mm!important;max-width:none!important;margin:0!important;padding:0!important;border:0!important;overflow:visible!important}
+ .os-sheet.os-auto-fit{display:block!important;min-height:0;width:194mm;max-width:none!important;margin:0!important;zoom:var(--print-fit,1);overflow:visible!important}
  .os-auto-fit .os-gallery{grid-template-columns:repeat(var(--art-columns,2),minmax(0,1fr));grid-template-rows:none!important}
  .os-auto-fit .os-model{display:block!important}
  .os-auto-fit .os-model-image{position:static!important}
@@ -1229,33 +1229,19 @@ def detail(id):
 <script>
 function fitOrderPrint(){
  const sheet=document.querySelector('.os-sheet');if(!sheet)return;
- sheet.classList.add('os-auto-fit');
+ sheet.classList.add('os-auto-fit');sheet.style.removeProperty('min-height');sheet.style.removeProperty('width');
  sheet.style.setProperty('--print-fit','1');
- const count=sheet.querySelectorAll('.os-model').length;
- sheet.style.setProperty('--art-columns',count===1?'1':count>=5?'3':'2');
- sheet.style.setProperty('--art-height',count===1?'80mm':count>=5?'36mm':'50mm');
- const ruler=document.createElement('div');ruler.style.cssText='position:absolute;visibility:hidden;height:277mm;width:1px';document.body.append(ruler);
- const available=ruler.getBoundingClientRect().height;ruler.remove();
- const height=sheet.getBoundingClientRect().height;
- if(height>0){
-  if(height<available){
-   const images=sheet.querySelectorAll('.os-model img');
-   const rows=Math.ceil(count/(count===1?1:count>=5?3:2));
-   if(images.length&&rows){
-    const current=images[0].getBoundingClientRect().height;
-    sheet.style.setProperty('--art-height',((current+(available-height)/rows)/ (96/25.4))+'mm');
-   }else{
-    const notes=sheet.querySelector('.os-notes');
-    if(notes)notes.style.minHeight=(notes.getBoundingClientRect().height+available-height)+'px';
-   }
-  }
-  const measured=sheet.getBoundingClientRect().height;
-  sheet.style.setProperty('--print-fit',String(Math.min(1,available/measured)));
-  sheet.style.minHeight=(available/Math.min(1,available/measured))+'px';
- }
+ const count=sheet.querySelectorAll('.os-model').length,cols=count===1?1:count>=3?3:2;
+ sheet.style.setProperty('--art-columns',String(cols));sheet.style.setProperty('--art-height','20mm');
+ const available=279*96/25.4,width=194*96/25.4,rows=Math.ceil(count/cols);
+ const notes=sheet.querySelector('.os-notes');if(notes)notes.style.removeProperty('min-height');
+ if(rows)sheet.style.setProperty('--art-height',Math.max(12,20+(available-sheet.getBoundingClientRect().height)/rows/(96/25.4))+'mm');
+ let measured=sheet.getBoundingClientRect().height,scale=1;
+ for(let k=0;k<8&&measured>available;k++){scale*=available/measured*.995;sheet.style.setProperty('--print-fit',String(scale));sheet.style.width=(width/scale)+'px';measured=sheet.getBoundingClientRect().height;}
+ if(notes&&measured<available)notes.style.minHeight=((notes.getBoundingClientRect().height+available-measured)/scale)+'px';
 }
 window.addEventListener('beforeprint',fitOrderPrint);
-window.addEventListener('afterprint',()=>{const sheet=document.querySelector('.os-sheet');sheet.classList.remove('os-auto-fit');sheet.style.removeProperty('--print-fit');sheet.style.removeProperty('min-height');const notes=sheet.querySelector('.os-notes');if(notes)notes.style.removeProperty('min-height');});
+window.addEventListener('afterprint',()=>{const sheet=document.querySelector('.os-sheet');sheet.classList.remove('os-auto-fit');sheet.style.removeProperty('--print-fit');sheet.style.removeProperty('width');const notes=sheet.querySelector('.os-notes');if(notes)notes.style.removeProperty('min-height');});
 </script>
 <div class="no-print" style="margin-top:20px"><button onclick="window.print()">Imprimir / PDF</button> <button type="button" id="os-send-open">Enviar WhatsApp</button>
 <dialog id="os-send-dialog" class="os-share-dialog">
