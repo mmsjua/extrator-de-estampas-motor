@@ -563,7 +563,7 @@ FORM='''<form id="order-form" method="post" enctype="multipart/form-data"><input
 </section>
 <datalist id="fabric-options">{% for value in fabrics %}<option value="{{value}}"></option>{% endfor %}</datalist><template id="piece-template"><fieldset style="margin:12px 0;padding:12px;border:1px solid #648b4a;border-radius:8px">
 <legend></legend><div class="grid">
-<label>Modelo da arte<select data-field="art_id"><option value="">Sem vínculo / selecionar depois</option></select></label><label>Peça<select data-field="kind">{% for value in kinds %}<option>{{value}}</option>{% endfor %}</select></label>
+<label style="grid-column:1/-1;font-size:16px;font-weight:800;border-left:8px solid #64748b;padding:8px 12px;border-radius:6px">MODELO DA ARTE<select style="font-size:18px;font-weight:750;min-height:52px" data-field="art_id"><option value="">Sem vínculo / selecionar depois</option></select></label><label>Peça<select data-field="kind">{% for value in kinds %}<option>{{value}}</option>{% endfor %}</select></label>
 <label>Confecção<select data-field="product"><option value="">Selecione</option>{% for value in products %}<option>{{value}}</option>{% endfor %}</select></label>
 <label>Tecido<input data-field="fabric" list="fabric-options" maxlength="80" placeholder="Digite o tecido"></label><label data-panel hidden style="display:none;grid-column:1/-1">Medidas do painel (cm)<input data-field="dimensions" maxlength="60" placeholder="Ex.: 150 x 150" disabled></label><label data-shirt>Gola<select data-field="collar"><option value="">Selecione</option>{% for value in collars %}<option>{{value}}</option>{% endfor %}</select></label>
 <label data-shirt>Manga<select data-field="sleeve"><option value="">Selecione</option>{% for value in sleeves %}<option>{{value}}</option>{% endfor %}</select></label>
@@ -590,7 +590,7 @@ FORM='''<form id="order-form" method="post" enctype="multipart/form-data"><input
 <input type="hidden" name="art_models" id="art-models">
 <template id="art-template"><div style="padding:10px;border:1px solid #4a6049;border-radius:8px">
 <img alt="" style="display:block;width:100%;height:190px;object-fit:contain;background:#f7faf4;border-radius:5px">
-<label>Nome do modelo<input maxlength="80" placeholder="Ex.: Gola careca — frente"></label>
+<label style="font-size:16px;font-weight:800">NOME DO MODELO<input style="font-size:18px;font-weight:750;min-height:50px" maxlength="80" placeholder="Ex.: Gola careca — frente"></label>
 <button type="button">Remover imagem</button></div></template>
 </section><label>Observações<textarea name="notes" style="width:100%">{{o.notes if o else ''}}</textarea></label><div class="grid"><label>Valor total<input name="total" type="number" step=".01" min="0" value="{{o.total if o else ''}}" required></label></div><fieldset data-payments style="margin:12px 0;padding:12px;border:1px solid #648b4a;border-radius:8px">
 <legend>Pagamentos recebidos</legend>
@@ -617,7 +617,7 @@ function addPiece(piece = {}) {
     input.value = piece[key] || (key === 'kind' ? input.options[0]?.value || '' : '');
   }
   fields.art_id.dataset.pending = piece.art_id || '';
-  fields.art_id.addEventListener('change',()=>{fields.art_id.dataset.pending=fields.art_id.value;});
+  fields.art_id.addEventListener('change',()=>{fields.art_id.dataset.pending=fields.art_id.value;paintModel(fields.art_id);});
   row.querySelector('[data-legacy]').hidden = !piece.legacy;
   for (const input of row.querySelectorAll('[data-size]')) {
     input.value = piece.quantities?.[input.dataset.size] || '';
@@ -659,6 +659,8 @@ piecesList.closest('form').addEventListener('submit', () => {
 });
 
 const artModels = {{art_models|tojson}};
+const modelPalette=['#1769aa','#a12474','#287c45','#b45309','#6843b5','#007c83','#b92e38','#52631c','#4256a3','#97532b','#8a398f','#246b66'];
+function paintModel(select){const i=artModels.findIndex(m=>m.id===select.value);const color=i<0?'#64748b':modelPalette[i%modelPalette.length];select.closest('label').style.borderLeftColor=color;select.closest('fieldset').style.borderLeft='8px solid '+color;}
 let nextArtId=0;
 function newArtId(){let id;do{id='art-'+Date.now().toString(36)+'-'+(++nextArtId);}while(artModels.some(m=>m.id===id));return id;}
 artModels.forEach((m,i)=>{if(!m.id)m.id='legacy-'+(i+1);});
@@ -668,7 +670,7 @@ function refreshArtOptions(){
   select.replaceChildren(new Option('Sem vínculo / selecionar depois',''));
   artModels.forEach((m,i)=>select.add(new Option((m.name||'Modelo '+(i+1))+' — '+(i+1),m.id)));
   select.value=artModels.some(m=>m.id===current)?current:'';
-  select.dataset.pending=select.value;
+  select.dataset.pending=select.value;paintModel(select);
  }
 }
 artOptionsReady=true;
@@ -686,6 +688,7 @@ function renderArtModels() {
     const image = card.querySelector('img');
     const name = card.querySelector('input');
     const remove = card.querySelector('button');
+    card.style.borderTop='8px solid '+modelPalette[index%modelPalette.length];
     image.src = model.image;
     image.alt = model.name || 'Modelo ' + (index + 1);
     name.value = model.name;
@@ -1115,6 +1118,10 @@ def detail(id):
  if 10<=len(phone)<=15:
   whatsapp_url='https://web.whatsapp.com/send?'+urlencode({'phone':phone,'text':f'Olá, {o.client}! Segue a sua ordem de serviço nº {o.id:06d}.'})
  art_models=order_art_models(o)
+ palette=('#1769aa','#a12474','#287c45','#b45309','#6843b5','#007c83','#b92e38','#52631c','#4256a3','#97532b','#8a398f','#246b66')
+ for i,model in enumerate(art_models):model['display_color']=palette[i%len(palette)];model['display_id']=model.get('id') or 'legacy-'+str(i+1)
+ model_colors={m['display_id']:m['display_color'] for m in art_models}
+ for piece in pieces:piece['display_color']=model_colors.get(piece.get('art_id'),'#64748b')
  print_expand=(len(art_models)<=2 and len(pieces)<=4 and len(o.notes or '')<=220
                and (o.notes or '').count('\n')<=3 and not any(piece.get('legacy') for piece in pieces))
  return page('OS %06d'%id,'''<style>
@@ -1187,11 +1194,11 @@ def detail(id):
 <div class="os-fields"><div class="os-field wide"><b>Nome do cliente:</b> {{o.client}}</div><div class="os-field"><b>Telefone / WhatsApp:</b> {{o.phone}}</div><div class="os-field"><b>Atendente:</b> {{o.attendant}}</div><div class="os-field"><b>Data do pedido:</b> {{local_order_date(o.created)}}</div><div class="os-field"><b>Data de entrega:</b> {{delivery.strftime("%d/%m/%Y") if delivery else "—"}}</div></div>
 <div class="os-section os-art-section"><div class="os-bar">ARTES E MODELOS</div>
 {% if art_models %}<div class="os-gallery{% if art_models|length == 1 %} os-single{% endif %}">
-{% for model in art_models %}<figure class="os-model"><div class="os-model-image"><img src="{{model.image}}" alt="{{model.name or ('Modelo ' ~ loop.index)}}"></div><figcaption>{{model.name or ('Modelo ' ~ loop.index)}}</figcaption></figure>{% endfor %}
+{% for model in art_models %}<figure class="os-model"><div class="os-model-image"><img src="{{model.image}}" alt="{{model.name or ('Modelo ' ~ loop.index)}}"></div><figcaption style="background:{{model.display_color}};color:white;font-size:14px;font-weight:800;padding:7px 10px;print-color-adjust:exact;-webkit-print-color-adjust:exact">{{model.name or ('Modelo ' ~ loop.index)}}</figcaption></figure>{% endfor %}
 </div>{% else %}<div class="os-field os-no-art">Nenhuma arte anexada.</div>{% endif %}</div>
 <div class="os-section"><div class="os-bar">PEÇAS E QUANTIDADES</div>
 {% for piece in pieces %}
-<div class="os-field" style="break-inside:avoid"><b>{{piece.kind}}{% if piece.art_name %} — {{piece.art_name}}{% endif %}{% if piece.collar %} · Gola {{piece.collar|lower}}{% endif %}{% if piece.sleeve %} · Manga {{piece.sleeve|lower}}{% endif %}</b>
+<div class="os-field" style="break-inside:avoid;border-left:7px solid {{piece.display_color}};print-color-adjust:exact;-webkit-print-color-adjust:exact">{% if piece.art_name %}<div style="background:{{piece.display_color}};color:white;font-size:14px;font-weight:800;padding:5px 8px;margin-bottom:5px">{{piece.art_name}}</div>{% endif %}<b>{{piece.kind}}{% if piece.collar %} · Gola {{piece.collar|lower}}{% endif %}{% if piece.sleeve %} · Manga {{piece.sleeve|lower}}{% endif %}</b>
 {% if piece.product %} · {{piece.product}}{% endif %}
 {% if piece.kind=='Painel' and piece.dimensions %}<div><b>Medidas (cm):</b> {{piece.dimensions}}</div>{% endif %}{% if piece.fabric %}<div><b>Tecido:</b> {{piece.fabric}}</div>{% endif %}
 {% if piece.quantities %}<span class="os-piece-total"><b>{{piece.quantities.values()|sum}} un.</b></span><div class="os-piece-sizes">{% for size in ordered_sizes(piece.quantities) if size in piece.quantities %}<span class="os-size-pair"><span class="os-size-label">{{size}}</span><strong>{{piece.quantities[size]}}</strong></span>{% endfor %}</div>{% endif %}
