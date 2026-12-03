@@ -531,7 +531,7 @@ FORM='''<form method="post" enctype="multipart/form-data"><input type="hidden" n
 <legend></legend><div class="grid">
 <label>Peça<select data-field="kind">{% for value in kinds %}<option>{{value}}</option>{% endfor %}</select></label>
 <label>Confecção<select data-field="product"><option value="">Selecione</option>{% for value in products %}<option>{{value}}</option>{% endfor %}</select></label>
-<label>Tecido<input data-field="fabric" list="fabric-options" maxlength="80" placeholder="Digite o tecido"></label><label data-panel hidden>Medidas do painel (cm)<input data-field="dimensions" maxlength="60" placeholder="Ex.: 150 x 150" disabled></label><label data-shirt>Gola<select data-field="collar"><option value="">Selecione</option>{% for value in collars %}<option>{{value}}</option>{% endfor %}</select></label>
+<label>Tecido<input data-field="fabric" list="fabric-options" maxlength="80" placeholder="Digite o tecido"></label><label data-panel hidden style="display:none;grid-column:1/-1">Medidas do painel (cm)<input data-field="dimensions" maxlength="60" placeholder="Ex.: 150 x 150" disabled></label><label data-shirt>Gola<select data-field="collar"><option value="">Selecione</option>{% for value in collars %}<option>{{value}}</option>{% endfor %}</select></label>
 <label data-shirt>Manga<select data-field="sleeve"><option value="">Selecione</option>{% for value in sleeves %}<option>{{value}}</option>{% endfor %}</select></label>
 </div>{% macro quantity_grid(sizes) %}
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(64px,1fr));gap:8px;margin:8px 0">
@@ -591,6 +591,7 @@ function addPiece(piece = {}) {
     const isPanel = fields.kind.value === 'Painel';
     fields.dimensions.disabled = !isPanel;
     fields.dimensions.closest('label').hidden = !isPanel;
+    fields.dimensions.closest('label').style.display = isPanel ? 'block' : 'none';
     const sizes = fields.kind.value === 'Camisa' ? {{shirt_sizes|tojson}} : {{other_sizes|tojson}};
     for (const input of row.querySelectorAll('[data-size]')) {
       input.disabled = !sizes.includes(input.dataset.size);
