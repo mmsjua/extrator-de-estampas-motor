@@ -1186,16 +1186,20 @@ def detail(id):
  .os-print-expand:has(.os-gallery) .os-notes-section{flex:0 0 auto}
  .os-print-expand .os-notes{flex:1}
  .no-print{display:none!important}
- main:has(>.os-sheet){width:194mm!important;max-width:none!important;margin:0!important;padding:0!important;border:0!important;overflow:visible!important}
- .os-sheet.os-auto-fit{display:block!important;min-height:0;width:194mm;max-width:none!important;margin:0!important;zoom:var(--print-fit,1);overflow:visible!important}
- .os-auto-fit .os-gallery{grid-template-columns:repeat(var(--art-columns,2),minmax(0,1fr));grid-template-rows:none!important}
- .os-auto-fit .os-model{display:block!important}
- .os-auto-fit .os-model-image{position:static!important}
- .os-auto-fit .os-model img{position:static!important;height:var(--art-height,50mm)!important;width:100%!important}
- .os-auto-fit .os-section{display:block!important;margin-top:5px}
+ main:has(>.os-sheet){width:100%!important;max-width:none!important;margin:0!important;padding:0!important;border:0!important;overflow:visible!important}
+ .os-sheet.os-auto-fit{display:flex!important;flex-direction:column;min-height:278mm!important;width:100%!important;max-width:none!important;margin:0!important;zoom:1!important;overflow:visible!important}
+ .os-auto-fit .os-art-section{display:flex;flex-direction:column;flex:1 0 auto}
+ .os-auto-fit .os-gallery{flex:1 0 auto;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:none!important}
+ .os-auto-fit .os-gallery.os-single{grid-template-columns:1fr}
+ .os-auto-fit .os-gallery:has(>.os-model:nth-child(2):last-child){grid-template-columns:repeat(2,minmax(0,1fr))}
+ .os-auto-fit .os-model{display:flex;flex-direction:column}
+ .os-auto-fit .os-model-image{position:relative;flex:1;min-height:36mm}
+ .os-auto-fit .os-model img{position:absolute!important;inset:0;width:100%!important;height:100%!important;object-fit:contain}
+ .os-auto-fit .os-section{margin-top:5px}
  .os-auto-fit .os-field{padding:4px 6px}
  .os-auto-fit .os-top{padding-bottom:6px}
  .os-auto-fit .os-notes{min-height:8mm}
+
 }
 </style>
 <div class="os-sheet{% if print_expand %} os-print-expand{% endif %}">
@@ -1229,19 +1233,10 @@ def detail(id):
 <script>
 function fitOrderPrint(){
  const sheet=document.querySelector('.os-sheet');if(!sheet)return;
- sheet.classList.add('os-auto-fit');sheet.style.removeProperty('min-height');sheet.style.removeProperty('width');
- sheet.style.setProperty('--print-fit','1');
- const count=sheet.querySelectorAll('.os-model').length,cols=count===1?1:count>=3?3:2;
- sheet.style.setProperty('--art-columns',String(cols));sheet.style.setProperty('--art-height','20mm');
- const available=279*96/25.4,width=194*96/25.4,rows=Math.ceil(count/cols);
- const notes=sheet.querySelector('.os-notes');if(notes)notes.style.removeProperty('min-height');
- if(rows)sheet.style.setProperty('--art-height',Math.max(12,20+(available-sheet.getBoundingClientRect().height)/rows/(96/25.4))+'mm');
- let measured=sheet.getBoundingClientRect().height,scale=1;
- for(let k=0;k<8&&measured>available;k++){scale*=available/measured*.995;sheet.style.setProperty('--print-fit',String(scale));sheet.style.width=(width/scale)+'px';measured=sheet.getBoundingClientRect().height;}
- if(notes&&measured<available)notes.style.minHeight=((notes.getBoundingClientRect().height+available-measured)/scale)+'px';
+ sheet.classList.add('os-auto-fit');
 }
 window.addEventListener('beforeprint',fitOrderPrint);
-window.addEventListener('afterprint',()=>{const sheet=document.querySelector('.os-sheet');sheet.classList.remove('os-auto-fit');sheet.style.removeProperty('--print-fit');sheet.style.removeProperty('width');const notes=sheet.querySelector('.os-notes');if(notes)notes.style.removeProperty('min-height');});
+window.addEventListener('afterprint',()=>document.querySelector('.os-sheet').classList.remove('os-auto-fit'));
 </script>
 <div class="no-print" style="margin-top:20px"><button onclick="window.print()">Imprimir / PDF</button> <button type="button" id="os-send-open">Enviar WhatsApp</button>
 <dialog id="os-send-dialog" class="os-share-dialog">
