@@ -1186,6 +1186,16 @@ def detail(id):
  .os-print-expand:has(.os-gallery) .os-notes-section{flex:0 0 auto}
  .os-print-expand .os-notes{flex:1}
  .no-print{display:none!important}
+ main:has(>.os-sheet){margin:0!important;padding:0!important;border:0!important;overflow:visible!important}
+ .os-sheet.os-auto-fit{display:block!important;min-height:0!important;width:192mm!important;max-width:none!important;margin:0!important;zoom:var(--print-fit,1);overflow:visible!important}
+ .os-auto-fit .os-gallery{grid-template-columns:repeat(var(--art-columns,2),minmax(0,1fr));grid-template-rows:none!important}
+ .os-auto-fit .os-model{display:block!important}
+ .os-auto-fit .os-model-image{position:static!important}
+ .os-auto-fit .os-model img{position:static!important;height:var(--art-height,50mm)!important;width:100%!important}
+ .os-auto-fit .os-section{display:block!important;margin-top:5px}
+ .os-auto-fit .os-field{padding:4px 6px}
+ .os-auto-fit .os-top{padding-bottom:6px}
+ .os-auto-fit .os-notes{min-height:8mm}
 }
 </style>
 <div class="os-sheet{% if print_expand %} os-print-expand{% endif %}">
@@ -1216,6 +1226,22 @@ def detail(id):
 <div class="os-section os-notes-section"><div class="os-bar">OBSERVAÇÕES</div><div class="os-notes">{{o.notes}}</div></div>
 <div class="os-section"><div class="os-bar">APROVAÇÃO E PAGAMENTO</div><div class="os-fields"><div class="os-field"><b>Aprovação da arte:</b> ( ) Sim ( ) Não</div><div class="os-field"><b>Pagamento:</b> {{pct(o)}}% recebido</div></div></div>
 </div>
+<script>
+function fitOrderPrint(){
+ const sheet=document.querySelector('.os-sheet');if(!sheet)return;
+ sheet.classList.add('os-auto-fit');
+ sheet.style.setProperty('--print-fit','1');
+ const count=sheet.querySelectorAll('.os-model').length;
+ sheet.style.setProperty('--art-columns',count===1?'1':count>=5?'3':'2');
+ sheet.style.setProperty('--art-height',count===1?'80mm':count>=5?'36mm':'50mm');
+ const ruler=document.createElement('div');ruler.style.cssText='position:absolute;visibility:hidden;height:277mm;width:1px';document.body.append(ruler);
+ const available=ruler.getBoundingClientRect().height;ruler.remove();
+ const height=sheet.getBoundingClientRect().height;
+ if(height>0)sheet.style.setProperty('--print-fit',String(Math.min(1,available/height)));
+}
+window.addEventListener('beforeprint',fitOrderPrint);
+window.addEventListener('afterprint',()=>{const sheet=document.querySelector('.os-sheet');sheet.classList.remove('os-auto-fit');sheet.style.removeProperty('--print-fit');});
+</script>
 <div class="no-print" style="margin-top:20px"><button onclick="window.print()">Imprimir / PDF</button> <button type="button" id="os-send-open">Enviar WhatsApp</button>
 <dialog id="os-send-dialog" class="os-share-dialog">
 <form id="os-send-form">
