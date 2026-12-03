@@ -780,8 +780,9 @@ for (const group of document.querySelectorAll('[data-payments]')) {
  const orderId={{(o.id if o else '')|tojson}};
  let server={{draft_payload|tojson}}, local=null;
  try{local=JSON.parse(localStorage.getItem(storageKey)||'null');}catch{}
- const restored=Object.keys(server).length?server:(local||{});
- if(Object.keys(restored).length){
+ const restored=local||server;
+ if(Object.keys(restored).length)status.textContent='Rascunho recuperado automaticamente';
+ function restorePayload(restored){
   for(const [k,v] of Object.entries(restored)){
    if(['pieces','art_models','pay_amount','pay_method'].includes(k))continue;
    const el=form.elements.namedItem(k);if(el && 'value' in el)el.value=v[0]||'';
@@ -791,6 +792,7 @@ for (const group of document.querySelectorAll('[data-payments]')) {
   if(restored.pay_amount){const group=form.querySelector('[data-payments]'), rows=group.querySelector('[data-payment-rows]');rows.replaceChildren();restored.pay_amount.forEach((v,i)=>{group.querySelector('[data-add-payment]').click();const row=rows.lastElementChild;row.querySelector('input').value=v;row.querySelector('select').value=restored.pay_method[i]||'';});}
   }catch(e){err.textContent='Parte do rascunho não pôde ser recuperada.';}
  }
+ if(Object.keys(restored).length)restorePayload(restored);
  function collect(){
   document.getElementById('pieces-data').value=JSON.stringify([...piecesList.children].map(row=>({...Object.fromEntries([...row.querySelectorAll('[data-field]:enabled')].map(el=>[el.dataset.field,el.value])),quantities:Object.fromEntries([...row.querySelectorAll('[data-size]:enabled')].filter(el=>Number(el.value)>0).map(el=>[el.dataset.size,Number(el.value)]))})));
   document.getElementById('art-models').value=JSON.stringify(artModels);
@@ -798,22 +800,34 @@ for (const group of document.querySelectorAll('[data-payments]')) {
   const payload={};for(const [k,v] of data){if(typeof v==='string'&&!['csrf','draft_id','draft_order'].includes(k))(payload[k]??=[]).push(v);}
   return {data,payload};
  }
- let last=JSON.stringify(collect().payload),busy=false,submitting=false;
+ let last=JSON.stringify(server),busy=false,submitting=false;
+ let baseline=JSON.stringify(collect().payload),dirty=Object.keys(restored).length>0, timer;
+ const database=new Promise((resolve,reject)=>{const req=indexedDB.open('osdstak-drafts',1);req.onupgradeneeded=()=>req.result.createObjectStore('drafts');req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});
+ database.catch(()=>{});
+ async function backup(payload){try{const db=await database;await new Promise((resolve,reject)=>{const tx=db.transaction('drafts','readwrite');tx.objectStore('drafts').put(payload,storageKey);tx.oncomplete=resolve;tx.onerror=reject;tx.onabort=reject;});return true;}catch{return false;}}
+ async function clearBackup(){try{localStorage.removeItem(storageKey);const db=await database;db.transaction('drafts','readwrite').objectStore('drafts').delete(storageKey);}catch{}}
+ database.then(db=>new Promise((resolve,reject)=>{const req=db.transaction('drafts').objectStore('drafts').get(storageKey);req.onsuccess=()=>resolve(req.result);req.onerror=reject;})).then(saved=>{if(saved&&!local&&!dirty){restorePayload(saved);dirty=true;status.textContent='Rascunho recuperado do navegador';persist(true);}}).catch(()=>{});
  history.replaceState(null,'',location.pathname+'?draft='+encodeURIComponent(key));
  async function persist(force=false){
   if(busy||submitting||readingArt)return;
   const {data,payload}=collect(), snapshot=JSON.stringify(payload);
-  if(!force&&snapshot===last)return;
-  let localOk=false;try{localStorage.setItem(storageKey,snapshot);localOk=true;}catch{}
+  if(!force&&(!dirty||snapshot===last))return;
   busy=true;status.textContent='Salvando rascunho…';
-  try{const res=await fetch('/rascunhos/salvar',{method:'POST',body:data});if(!res.ok)throw Error();const result=await res.json();if(!result.ok)throw Error();last=snapshot;status.textContent='Rascunho salvo no servidor';if(result.saved_order_id){try{localStorage.removeItem(storageKey);}catch{}}}
+  let localOk=false;try{localStorage.setItem(storageKey,snapshot);localOk=true;}catch{}
+  localOk=(await backup(payload))||localOk;
+  try{const res=await fetch('/rascunhos/salvar',{method:'POST',body:data});if(!res.ok)throw Error();const result=await res.json();if(!result.ok)throw Error();last=snapshot;status.textContent='Rascunho salvo no servidor';if(result.saved_order_id){await clearBackup();}}
   catch{status.textContent=localOk?'Rascunho salvo neste navegador; aguardando conexão':'Rascunho não salvo — tente novamente';}
   finally{busy=false;}
  }
  document.getElementById('save-draft').addEventListener('click',()=>persist(true));
+ function changed(){if(submitting)return;dirty=true;const {payload}=collect();try{localStorage.setItem(storageKey,JSON.stringify(payload));}catch{}backup(payload);clearTimeout(timer);timer=setTimeout(()=>persist(),700);}
+ form.addEventListener('input',changed);form.addEventListener('change',changed);
+ const observer=new MutationObserver(changed);observer.observe(piecesList,{childList:true});observer.observe(artPreviews,{childList:true});
+ window.addEventListener('online',()=>persist(true));
+ document.addEventListener('visibilitychange',()=>{if(document.hidden&&dirty&&!submitting){changed();persist(true);}});
  setInterval(()=>persist(),5000);
  form.addEventListener('submit',event=>{if(submitting){event.preventDefault();return;}if(event.defaultPrevented)return;submitting=true;const {payload}=collect();try{localStorage.setItem(storageKey,JSON.stringify(payload));}catch{}});
- window.addEventListener('pagehide',()=>{if(!submitting){try{localStorage.setItem(storageKey,JSON.stringify(collect().payload));}catch{}}});
+ window.addEventListener('pagehide',()=>{if(!submitting&&dirty){const {payload}=collect();try{localStorage.setItem(storageKey,JSON.stringify(payload));}catch{}backup(payload);}});
 })();
 </script>'''
 PIECE_KINDS=('Camisa','Short','Painel','Jaleco','Calça')
