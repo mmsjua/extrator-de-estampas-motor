@@ -466,6 +466,7 @@ def home():
 <div class="orders-switch" role="navigation" aria-label="Situação dos pedidos">
 <a href="/" {% if show_due %}aria-current="page"{% endif %}>Em aberto</a>
 <a href="/?view=completed" {% if completed %}aria-current="page"{% endif %}>Finalizados</a>
+{% if can("new") or can("edit") %}<a href="/rascunhos">Rascunhos</a>{% endif %}
 <a href="/?view=deleted" {% if deleted %}aria-current="page"{% endif %}>Lixeira</a>
 </div>
 {% if show_due %}
@@ -923,7 +924,7 @@ def draft_store(key,order_id,payload):
 def drafts():
  if not (can('new') or can('edit')):abort(403)
  rows=OrderDraft.query.filter_by(user_id=me().id,store_id=selected_store(),saved_order_id=None).order_by(OrderDraft.updated.desc()).all()
- return page('Rascunhos','''<p>Pedidos ainda não salvos definitivamente.</p>{% for d in rows %}<div style="padding:12px;border-bottom:1px solid #648b4a"><b>{{(d.payload.get('client') or ['Cliente não informado'])[0] or 'Cliente não informado'}}</b> · {{d.updated.strftime('%d/%m %H:%M')}} UTC <a href="{{('/os/'+d.order_id|string+'/edit') if d.order_id else '/new'}}?draft={{d.id}}">Continuar</a><form method="post" action="/rascunhos/{{d.id}}/excluir" style="display:inline" onsubmit="return confirm('Excluir este rascunho?')"><input type="hidden" name="csrf" value="{{csrf}}"><button>Excluir</button></form></div>{% else %}<p>Nenhum rascunho salvo no servidor.</p>{% endfor %}''',rows=rows)
+ return page('Pedidos','''<style>.draft-tabs{display:flex;gap:8px;flex-wrap:wrap;padding:10px;border:1px solid #40543a;border-radius:10px;background:#162117}.draft-tabs a{padding:10px;color:#dcebd6;text-decoration:none;font-weight:bold}.draft-tabs a[aria-current]{background:#344a31;border-radius:7px}</style><p>Loja atual: <strong>{{store.name if store else 'Sem acesso'}}</strong></p><nav class="draft-tabs"><a href="/">Em aberto</a><a href="/?view=completed">Finalizados</a><a href="/rascunhos" aria-current="page">Rascunhos ({{rows|length}})</a><a href="/?view=deleted">Lixeira</a></nav><p>Pedidos ainda não salvos definitivamente.</p>{% for d in rows %}<div style="padding:12px;border-bottom:1px solid #648b4a"><b>{{(d.payload.get('client') or ['Cliente não informado'])[0] or 'Cliente não informado'}}</b> · {{d.updated.strftime('%d/%m %H:%M')}} UTC <a href="{{('/os/'+d.order_id|string+'/edit') if d.order_id else '/new'}}?draft={{d.id}}">Continuar</a><form method="post" action="/rascunhos/{{d.id}}/excluir" style="display:inline" onsubmit="return confirm('Excluir este rascunho?')"><input type="hidden" name="csrf" value="{{csrf}}"><button>Excluir</button></form></div>{% else %}<p>Nenhum rascunho salvo no servidor.</p>{% endfor %}''',rows=rows,store=db.session.get(Store,selected_store()) if selected_store() else None)
 
 @app.route('/rascunhos/<key>/excluir',methods=['POST'])
 def discard_draft(key):
