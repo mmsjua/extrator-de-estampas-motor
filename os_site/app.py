@@ -1186,20 +1186,6 @@ def detail(id):
  .os-print-expand:has(.os-gallery) .os-notes-section{flex:0 0 auto}
  .os-print-expand .os-notes{flex:1}
  .no-print{display:none!important}
- main:has(>.os-sheet){width:100%!important;max-width:none!important;margin:0!important;padding:0!important;border:0!important;overflow:visible!important}
- .os-sheet.os-auto-fit{display:flex!important;flex-direction:column;min-height:278mm!important;width:100%!important;max-width:none!important;margin:0!important;zoom:1!important;overflow:visible!important}
- .os-auto-fit .os-art-section{display:flex;flex-direction:column;flex:1 0 auto}
- .os-auto-fit .os-gallery{flex:1 0 auto;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:none!important}
- .os-auto-fit .os-gallery.os-single{grid-template-columns:1fr}
- .os-auto-fit .os-gallery:has(>.os-model:nth-child(2):last-child){grid-template-columns:repeat(2,minmax(0,1fr))}
- .os-auto-fit .os-model{display:flex;flex-direction:column}
- .os-auto-fit .os-model-image{position:relative;flex:1;min-height:36mm}
- .os-auto-fit .os-model img{position:absolute!important;inset:0;width:100%!important;height:100%!important;object-fit:contain}
- .os-auto-fit .os-section{margin-top:5px}
- .os-auto-fit .os-field{padding:4px 6px}
- .os-auto-fit .os-top{padding-bottom:6px}
- .os-auto-fit .os-notes{min-height:8mm}
-
 }
 </style>
 <div class="os-sheet{% if print_expand %} os-print-expand{% endif %}">
@@ -1230,14 +1216,7 @@ def detail(id):
 <div class="os-section os-notes-section"><div class="os-bar">OBSERVAÇÕES</div><div class="os-notes">{{o.notes}}</div></div>
 <div class="os-section"><div class="os-bar">APROVAÇÃO E PAGAMENTO</div><div class="os-fields"><div class="os-field"><b>Aprovação da arte:</b> ( ) Sim ( ) Não</div><div class="os-field"><b>Pagamento:</b> {{pct(o)}}% recebido</div></div></div>
 </div>
-<script>
-function fitOrderPrint(){
- const sheet=document.querySelector('.os-sheet');if(!sheet)return;
- sheet.classList.add('os-auto-fit');
-}
-window.addEventListener('beforeprint',fitOrderPrint);
-window.addEventListener('afterprint',()=>document.querySelector('.os-sheet').classList.remove('os-auto-fit'));
-</script>
+
 <div class="no-print" style="margin-top:20px"><button onclick="window.print()">Imprimir / PDF</button> <button type="button" id="os-send-open">Enviar WhatsApp</button>
 <dialog id="os-send-dialog" class="os-share-dialog">
 <form id="os-send-form">
