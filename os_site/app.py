@@ -1187,7 +1187,7 @@ def detail(id):
  .os-print-expand .os-notes{flex:1}
  .no-print{display:none!important}
  main:has(>.os-sheet){margin:0!important;padding:0!important;border:0!important;overflow:visible!important}
- .os-sheet.os-auto-fit{display:block!important;min-height:0!important;width:192mm!important;max-width:none!important;margin:0!important;zoom:var(--print-fit,1);overflow:visible!important}
+ .os-sheet.os-auto-fit{display:block!important;min-height:0;width:192mm!important;max-width:none!important;margin:0!important;zoom:var(--print-fit,1);overflow:visible!important}
  .os-auto-fit .os-gallery{grid-template-columns:repeat(var(--art-columns,2),minmax(0,1fr));grid-template-rows:none!important}
  .os-auto-fit .os-model{display:block!important}
  .os-auto-fit .os-model-image{position:static!important}
@@ -1237,10 +1237,25 @@ function fitOrderPrint(){
  const ruler=document.createElement('div');ruler.style.cssText='position:absolute;visibility:hidden;height:277mm;width:1px';document.body.append(ruler);
  const available=ruler.getBoundingClientRect().height;ruler.remove();
  const height=sheet.getBoundingClientRect().height;
- if(height>0)sheet.style.setProperty('--print-fit',String(Math.min(1,available/height)));
+ if(height>0){
+  if(height<available){
+   const images=sheet.querySelectorAll('.os-model img');
+   const rows=Math.ceil(count/(count===1?1:count>=5?3:2));
+   if(images.length&&rows){
+    const current=images[0].getBoundingClientRect().height;
+    sheet.style.setProperty('--art-height',((current+(available-height)/rows)/ (96/25.4))+'mm');
+   }else{
+    const notes=sheet.querySelector('.os-notes');
+    if(notes)notes.style.minHeight=(notes.getBoundingClientRect().height+available-height)+'px';
+   }
+  }
+  const measured=sheet.getBoundingClientRect().height;
+  sheet.style.setProperty('--print-fit',String(Math.min(1,available/measured)));
+  sheet.style.minHeight=(available/Math.min(1,available/measured))+'px';
+ }
 }
 window.addEventListener('beforeprint',fitOrderPrint);
-window.addEventListener('afterprint',()=>{const sheet=document.querySelector('.os-sheet');sheet.classList.remove('os-auto-fit');sheet.style.removeProperty('--print-fit');});
+window.addEventListener('afterprint',()=>{const sheet=document.querySelector('.os-sheet');sheet.classList.remove('os-auto-fit');sheet.style.removeProperty('--print-fit');sheet.style.removeProperty('min-height');const notes=sheet.querySelector('.os-notes');if(notes)notes.style.removeProperty('min-height');});
 </script>
 <div class="no-print" style="margin-top:20px"><button onclick="window.print()">Imprimir / PDF</button> <button type="button" id="os-send-open">Enviar WhatsApp</button>
 <dialog id="os-send-dialog" class="os-share-dialog">
