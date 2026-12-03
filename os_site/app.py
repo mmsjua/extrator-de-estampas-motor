@@ -755,7 +755,7 @@ for (const group of document.querySelectorAll('[data-payments]')) {
  const orderId={{(o.id if o else '')|tojson}};
  let server={{draft_payload|tojson}}, local=null;
  try{local=JSON.parse(localStorage.getItem(storageKey)||'null');}catch{}
- const restored=local||server;
+ const restored=Object.keys(server).length?server:(local||{});
  if(Object.keys(restored).length){
   for(const [k,v] of Object.entries(restored)){
    if(['pieces','art_models','pay_amount','pay_method'].includes(k))continue;
@@ -773,7 +773,8 @@ for (const group of document.querySelectorAll('[data-payments]')) {
   const payload={};for(const [k,v] of data){if(typeof v==='string'&&!['csrf','draft_id','draft_order'].includes(k))(payload[k]??=[]).push(v);}
   return {data,payload};
  }
- let last='',busy=false,submitting=false;
+ let last=JSON.stringify(collect().payload),busy=false,submitting=false;
+ history.replaceState(null,'',location.pathname+'?draft='+encodeURIComponent(key));
  async function persist(force=false){
   if(busy||submitting||readingArt)return;
   const {data,payload}=collect(), snapshot=JSON.stringify(payload);
@@ -786,7 +787,7 @@ for (const group of document.querySelectorAll('[data-payments]')) {
  }
  document.getElementById('save-draft').addEventListener('click',()=>persist(true));
  setInterval(()=>persist(),5000);
- form.addEventListener('submit',()=>{submitting=true;const {payload}=collect();try{localStorage.setItem(storageKey,JSON.stringify(payload));}catch{}});
+ form.addEventListener('submit',event=>{if(submitting){event.preventDefault();return;}if(event.defaultPrevented)return;submitting=true;const {payload}=collect();try{localStorage.setItem(storageKey,JSON.stringify(payload));}catch{}});
  window.addEventListener('pagehide',()=>{if(!submitting){try{localStorage.setItem(storageKey,JSON.stringify(collect().payload));}catch{}}});
 })();
 </script>'''
