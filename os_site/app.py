@@ -555,8 +555,8 @@ FORM='''<form method="post" enctype="multipart/form-data"><input type="hidden" n
 <p id="art-feedback" role="status" aria-live="polite"></p>
 <input type="hidden" name="art_models" id="art-models">
 <template id="art-template"><div style="padding:10px;border:1px solid #4a6049;border-radius:8px">
-<div data-model-number style="font-weight:bold;color:#a6ed50;margin-bottom:8px"></div><img alt="" style="display:block;width:100%;height:190px;object-fit:contain;background:#f7faf4;border-radius:5px">
-<label style="display:block;margin:8px 0;color:#a6ed50;font-weight:bold">Identificação / descrição do modelo<input maxlength="80" placeholder="Ex.: Camisa polo azul, modelo feminino" style="display:block;width:100%;box-sizing:border-box;margin-top:5px"></label><div style="display:flex;gap:5px;flex-wrap:wrap" data-quick-names></div>
+<img alt="" style="display:block;width:100%;height:190px;object-fit:contain;background:#f7faf4;border-radius:5px">
+<label>Nome do modelo<input maxlength="80" placeholder="Ex.: Gola careca — frente"></label>
 <button type="button">Remover imagem</button></div></template>
 </section><label>Observações<textarea name="notes" style="width:100%">{{o.notes if o else ''}}</textarea></label><div class="grid"><label>Valor total<input name="total" type="number" step=".01" min="0" value="{{o.total if o else ''}}" required></label></div><fieldset data-payments style="margin:12px 0;padding:12px;border:1px solid #648b4a;border-radius:8px">
 <legend>Pagamentos recebidos</legend>
@@ -634,14 +634,7 @@ function renderArtModels() {
     const card = document.getElementById('art-template').content.firstElementChild.cloneNode(true);
     const image = card.querySelector('img');
     const name = card.querySelector('input');
-    card.querySelector('[data-model-number]').textContent = 'MODELO ' + String(index+1).padStart(2,'0');
-    for (const label of ['Gola polo','Gola careca','Babylook','Manga longa','Painel','Short','Jaleco','Calça']) {
-      const quick = document.createElement('button');
-      quick.type='button'; quick.textContent=label; quick.style.cssText='font-size:11px;padding:4px 7px;margin:0';
-      quick.addEventListener('click',()=>{name.value=label; model.name=label; name.focus();});
-      card.querySelector('[data-quick-names]').append(quick);
-    }
-    const remove = card.querySelector('button:last-child');
+    const remove = card.querySelector('button');
     image.src = model.image;
     image.alt = model.name || 'Modelo ' + (index + 1);
     name.value = model.name;
@@ -991,7 +984,7 @@ def detail(id):
 <div class="os-fields"><div class="os-field wide"><b>Nome do cliente:</b> {{o.client}}</div><div class="os-field"><b>Telefone / WhatsApp:</b> {{o.phone}}</div><div class="os-field"><b>Atendente:</b> {{o.attendant}}</div><div class="os-field"><b>Data do pedido:</b> {{local_order_date(o.created)}}</div><div class="os-field"><b>Data de entrega:</b> {{delivery.strftime("%d/%m/%Y") if delivery else "—"}}</div></div>
 <div class="os-section os-art-section"><div class="os-bar">ARTES E MODELOS</div>
 {% if art_models %}<div class="os-gallery{% if art_models|length == 1 %} os-single{% endif %}">
-{% for model in art_models %}<figure class="os-model"><div class="os-model-image"><img src="{{model.image}}" alt="{{model.name or ('Modelo ' ~ loop.index)}}"></div><figcaption>Modelo {{'%02d'|format(loop.index)}}{% if model.name %} — {{model.name}}{% endif %}</figcaption></figure>{% endfor %}
+{% for model in art_models %}<figure class="os-model"><div class="os-model-image"><img src="{{model.image}}" alt="{{model.name or ('Modelo ' ~ loop.index)}}"></div><figcaption>{{model.name or ('Modelo ' ~ loop.index)}}</figcaption></figure>{% endfor %}
 </div>{% else %}<div class="os-field os-no-art">Nenhuma arte anexada.</div>{% endif %}</div>
 <div class="os-section"><div class="os-bar">PEÇAS E QUANTIDADES</div>
 {% for piece in pieces %}
