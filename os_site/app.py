@@ -529,7 +529,7 @@ FORM='''<form method="post" enctype="multipart/form-data"><input type="hidden" n
 </section>
 <datalist id="fabric-options">{% for value in fabrics %}<option value="{{value}}"></option>{% endfor %}</datalist><template id="piece-template"><fieldset style="margin:12px 0;padding:12px;border:1px solid #648b4a;border-radius:8px">
 <legend></legend><div class="grid">
-<label>Peça<select data-field="kind">{% for value in kinds %}<option>{{value}}</option>{% endfor %}</select></label>
+<label>Modelo da arte<select data-field="art_id"><option value="">Sem vínculo / selecionar depois</option></select></label><label>Peça<select data-field="kind">{% for value in kinds %}<option>{{value}}</option>{% endfor %}</select></label>
 <label>Confecção<select data-field="product"><option value="">Selecione</option>{% for value in products %}<option>{{value}}</option>{% endfor %}</select></label>
 <label>Tecido<input data-field="fabric" list="fabric-options" maxlength="80" placeholder="Digite o tecido"></label><label data-panel hidden style="display:none;grid-column:1/-1">Medidas do painel (cm)<input data-field="dimensions" maxlength="60" placeholder="Ex.: 150 x 150" disabled></label><label data-shirt>Gola<select data-field="collar"><option value="">Selecione</option>{% for value in collars %}<option>{{value}}</option>{% endfor %}</select></label>
 <label data-shirt>Manga<select data-field="sleeve"><option value="">Selecione</option>{% for value in sleeves %}<option>{{value}}</option>{% endfor %}</select></label>
@@ -582,6 +582,8 @@ function addPiece(piece = {}) {
   for (const [key, input] of Object.entries(fields)) {
     input.value = piece[key] || (key === 'kind' ? input.options[0]?.value || '' : '');
   }
+  fields.art_id.dataset.pending = piece.art_id || '';
+  fields.art_id.addEventListener('change',()=>{fields.art_id.dataset.pending=fields.art_id.value;});
   row.querySelector('[data-legacy]').hidden = !piece.legacy;
   for (const input of row.querySelectorAll('[data-size]')) {
     input.value = piece.quantities?.[input.dataset.size] || '';
@@ -608,7 +610,9 @@ function addPiece(piece = {}) {
   updateOptions();
   piecesList.append(row);
   numberPieces();
+  if (typeof refreshArtOptions === 'function' && artOptionsReady) refreshArtOptions();
 }
+let artOptionsReady=false;
 const existingPieces = {{pieces|tojson}};
 if (existingPieces.length) existingPieces.forEach(addPiece);
 else addPiece();
@@ -621,6 +625,19 @@ piecesList.closest('form').addEventListener('submit', () => {
 });
 
 const artModels = {{art_models|tojson}};
+let nextArtId=0;
+function newArtId(){let id;do{id='art-'+Date.now().toString(36)+'-'+(++nextArtId);}while(artModels.some(m=>m.id===id));return id;}
+artModels.forEach((m,i)=>{if(!m.id)m.id='legacy-'+(i+1);});
+function refreshArtOptions(){
+ for(const select of piecesList.querySelectorAll('[data-field="art_id"]')){
+  const current=select.dataset.pending||select.value;
+  select.replaceChildren(new Option('Sem vínculo / selecionar depois',''));
+  artModels.forEach((m,i)=>select.add(new Option((m.name||'Modelo '+(i+1))+' — '+(i+1),m.id)));
+  select.value=artModels.some(m=>m.id===current)?current:'';
+  select.dataset.pending=select.value;
+ }
+}
+artOptionsReady=true;
 const artFiles = document.getElementById('art-files');
 const artArea = document.getElementById('art-area');
 const artPreviews = document.getElementById('art-previews');
@@ -638,14 +655,16 @@ function renderArtModels() {
     image.src = model.image;
     image.alt = model.name || 'Modelo ' + (index + 1);
     name.value = model.name;
-    name.addEventListener('input', () => { model.name = name.value; });
+    name.addEventListener('input', () => { model.name = name.value; refreshArtOptions(); });
     remove.addEventListener('click', () => {
+      if ([...piecesList.querySelectorAll('[data-field="art_id"]')].some(el=>el.value===model.id) && !confirm('Esta arte está vinculada a materiais. Remover somente a arte e manter as quantidades sem vínculo?')) return;
       artModels.splice(index, 1);
       artFeedback.textContent = 'Imagem removida.';
       renderArtModels();
     });
     artPreviews.append(card);
   });
+  refreshArtOptions();
 }
 
 async function addArtFiles(files) {
@@ -671,7 +690,7 @@ async function addArtFiles(files) {
           skipped++;
           continue;
         }
-        artModels.push({name: file.name.replace(/[.][^.]+$/, '').slice(0, 80), image});
+        artModels.push({id:newArtId(),name: file.name.replace(/[.][^.]+$/, '').slice(0, 80), image});
       } catch {
         skipped++;
       }
@@ -799,6 +818,9 @@ def submitted_pieces(raw,options):
   fabric=piece.get('fabric','')
   if not isinstance(fabric,str) or len(fabric)>80:abort(400)
   clean['fabric']=fabric.strip()
+  art_id=piece.get('art_id','')
+  if not isinstance(art_id,str) or len(art_id)>80:abort(400)
+  clean['art_id']=art_id
   dimensions=piece.get('dimensions','')
   if not isinstance(dimensions,str) or len(dimensions)>60:abort(400)
   clean['dimensions']=dimensions.strip() if piece['kind']=='Painel' else ''
@@ -824,7 +846,9 @@ def submitted_art_models(raw,previous):
   name,image=model.get('name'),model.get('image')
   if not isinstance(name,str) or len(name)>80 or not isinstance(image,str) or len(image)>6000000:abort(400)
   if image not in previous_images and not re.fullmatch(r'data:image/(?:png|jpeg|webp|gif|bmp);base64,[A-Za-z0-9+/]+={0,2}',image):abort(400)
-  result.append({'name':name.strip(),'image':image})
+  art_id=model.get('id') or 'legacy-'+str(len(result)+1)
+  if not isinstance(art_id,str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,80}',art_id) or any(m['id']==art_id for m in result):abort(400)
+  result.append({'id':art_id,'name':name.strip(),'image':image})
  if sum(len(model['image']) for model in result)>6000000:abort(400)
  return result
 
@@ -866,6 +890,10 @@ def save(o):
  if 'art_models' in f:
   models=submitted_art_models(f['art_models'],order_art_models(o))
   o.art=json.dumps(models,ensure_ascii=False) if models else ''
+  art_names={m['id']:m['name'] or 'Modelo '+str(i+1) for i,m in enumerate(models)}
+  for piece in pieces:
+   if piece['art_id'] and piece['art_id'] not in art_names:abort(400,description='Modelo de arte inválido.')
+   piece['art_name']=art_names.get(piece['art_id'],'')
  elif f.get('art','').startswith('data:image/') and len(f['art'])<5000000:
   o.art=f['art']
  total=money_amount(f.get('total'))
@@ -988,7 +1016,7 @@ def detail(id):
 </div>{% else %}<div class="os-field os-no-art">Nenhuma arte anexada.</div>{% endif %}</div>
 <div class="os-section"><div class="os-bar">PEÇAS E QUANTIDADES</div>
 {% for piece in pieces %}
-<div class="os-field" style="break-inside:avoid"><b>{{piece.kind}}{% if piece.collar %} · Gola {{piece.collar|lower}}{% endif %}{% if piece.sleeve %} · Manga {{piece.sleeve|lower}}{% endif %}</b>
+<div class="os-field" style="break-inside:avoid"><b>{{piece.kind}}{% if piece.art_name %} — {{piece.art_name}}{% endif %}{% if piece.collar %} · Gola {{piece.collar|lower}}{% endif %}{% if piece.sleeve %} · Manga {{piece.sleeve|lower}}{% endif %}</b>
 {% if piece.product %} · {{piece.product}}{% endif %}
 {% if piece.kind=='Painel' and piece.dimensions %}<div><b>Medidas (cm):</b> {{piece.dimensions}}</div>{% endif %}{% if piece.fabric %}<div><b>Tecido:</b> {{piece.fabric}}</div>{% endif %}
 {% if piece.quantities %}<span class="os-piece-total"><b>{{piece.quantities.values()|sum}} un.</b></span><div class="os-piece-sizes">{% for size in ordered_sizes(piece.quantities) if size in piece.quantities %}<span class="os-size-pair"><span class="os-size-label">{{size}}</span><strong>{{piece.quantities[size]}}</strong></span>{% endfor %}</div>{% endif %}
@@ -1164,6 +1192,7 @@ def download_order_file(id,audience,format_name):
   label=' · '.join(filter(None,(piece['kind'],piece.get('collar'),piece.get('sleeve'),piece.get('product'))))
   quantities=piece['quantities']
   sizes='  |  '.join(f'{size}: {quantities[size]}' for size in ordered_sizes(quantities) if size in quantities)
+  if piece.get('art_name'):label+=' · Modelo: '+piece['art_name']
   if piece.get('dimensions') and piece['kind']=='Painel':label+=' · Medidas (cm): '+piece['dimensions']
   if piece.get('fabric'):label+=' · Tecido: '+piece['fabric']
   pieces.append((label,'  |  '.join(filter(None,(sizes,piece.get('legacy'))))))
