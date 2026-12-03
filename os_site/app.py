@@ -531,7 +531,7 @@ FORM='''<form method="post" enctype="multipart/form-data"><input type="hidden" n
 <legend></legend><div class="grid">
 <label>Peça<select data-field="kind">{% for value in kinds %}<option>{{value}}</option>{% endfor %}</select></label>
 <label>Confecção<select data-field="product"><option value="">Selecione</option>{% for value in products %}<option>{{value}}</option>{% endfor %}</select></label>
-<label>Tecido<input data-field="fabric" list="fabric-options" maxlength="80" placeholder="Digite o tecido"></label><label data-shirt>Gola<select data-field="collar"><option value="">Selecione</option>{% for value in collars %}<option>{{value}}</option>{% endfor %}</select></label>
+<label>Tecido<input data-field="fabric" list="fabric-options" maxlength="80" placeholder="Digite o tecido"></label><label data-panel hidden>Medidas do painel (cm)<input data-field="dimensions" maxlength="60" placeholder="Ex.: 150 x 150" disabled></label><label data-shirt>Gola<select data-field="collar"><option value="">Selecione</option>{% for value in collars %}<option>{{value}}</option>{% endfor %}</select></label>
 <label data-shirt>Manga<select data-field="sleeve"><option value="">Selecione</option>{% for value in sleeves %}<option>{{value}}</option>{% endfor %}</select></label>
 </div>{% macro quantity_grid(sizes) %}
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(64px,1fr));gap:8px;margin:8px 0">
@@ -588,6 +588,9 @@ function addPiece(piece = {}) {
   }
   const babylookSection = row.querySelector('[data-babylook]');
   const updateOptions = () => {
+    const isPanel = fields.kind.value === 'Painel';
+    fields.dimensions.disabled = !isPanel;
+    fields.dimensions.closest('label').hidden = !isPanel;
     const sizes = fields.kind.value === 'Camisa' ? {{shirt_sizes|tojson}} : {{other_sizes|tojson}};
     for (const input of row.querySelectorAll('[data-size]')) {
       input.disabled = !sizes.includes(input.dataset.size);
@@ -795,6 +798,9 @@ def submitted_pieces(raw,options):
   fabric=piece.get('fabric','')
   if not isinstance(fabric,str) or len(fabric)>80:abort(400)
   clean['fabric']=fabric.strip()
+  dimensions=piece.get('dimensions','')
+  if not isinstance(dimensions,str) or len(dimensions)>60:abort(400)
+  clean['dimensions']=dimensions.strip() if piece['kind']=='Painel' else ''
   legacy=piece.get('legacy','')
   if not isinstance(legacy,str):abort(400)
   clean['legacy']=legacy
@@ -983,7 +989,7 @@ def detail(id):
 {% for piece in pieces %}
 <div class="os-field" style="break-inside:avoid"><b>{{piece.kind}}{% if piece.collar %} · Gola {{piece.collar|lower}}{% endif %}{% if piece.sleeve %} · Manga {{piece.sleeve|lower}}{% endif %}</b>
 {% if piece.product %} · {{piece.product}}{% endif %}
-{% if piece.fabric %}<div><b>Tecido:</b> {{piece.fabric}}</div>{% endif %}
+{% if piece.kind=='Painel' and piece.dimensions %}<div><b>Medidas (cm):</b> {{piece.dimensions}}</div>{% endif %}{% if piece.fabric %}<div><b>Tecido:</b> {{piece.fabric}}</div>{% endif %}
 {% if piece.quantities %}<span class="os-piece-total"><b>{{piece.quantities.values()|sum}} un.</b></span><div class="os-piece-sizes">{% for size in ordered_sizes(piece.quantities) if size in piece.quantities %}<span class="os-size-pair"><span class="os-size-label">{{size}}</span><strong>{{piece.quantities[size]}}</strong></span>{% endfor %}</div>{% endif %}
 {% if piece.legacy %}<div>{{piece.legacy}}</div>{% endif %}</div>
 {% endfor %}
@@ -1157,6 +1163,7 @@ def download_order_file(id,audience,format_name):
   label=' · '.join(filter(None,(piece['kind'],piece.get('collar'),piece.get('sleeve'),piece.get('product'))))
   quantities=piece['quantities']
   sizes='  |  '.join(f'{size}: {quantities[size]}' for size in ordered_sizes(quantities) if size in quantities)
+  if piece.get('dimensions') and piece['kind']=='Painel':label+=' · Medidas (cm): '+piece['dimensions']
   if piece.get('fabric'):label+=' · Tecido: '+piece['fabric']
   pieces.append((label,'  |  '.join(filter(None,(sizes,piece.get('legacy'))))))
   if quantities:totals[piece['kind']]=totals.get(piece['kind'],0)+sum(quantities.values())
