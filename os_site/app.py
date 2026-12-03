@@ -1,10 +1,11 @@
-import base64, json, os, re
+import base64, json, os, re, uuid
 from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 from urllib.parse import urlencode
 from os_export import make_order_pdf,make_order_jpeg
 from decimal import Decimal, InvalidOperation
-from flask import url_for, Flask,request,redirect,session,render_template_string,abort,flash,get_flashed_messages,Response,send_file
+from werkzeug.exceptions import HTTPException
+from flask import jsonify, url_for, Flask,request,redirect,session,render_template_string,abort,flash,get_flashed_messages,Response,send_file
 from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy.orm import load_only
 from werkzeug.security import generate_password_hash,check_password_hash
@@ -60,6 +61,14 @@ class OrderFormOptions(db.Model):
  field=db.Column(db.String(20),primary_key=True)
  options=db.Column(db.JSON,nullable=False)
 
+class OrderDraft(db.Model):
+ id=db.Column(db.String(36),primary_key=True)
+ user_id=db.Column(db.Integer,nullable=False)
+ store_id=db.Column(db.Integer,nullable=False)
+ order_id=db.Column(db.Integer)
+ payload=db.Column(db.JSON,nullable=False,default=dict)
+ updated=db.Column(db.DateTime,default=datetime.utcnow)
+ saved_order_id=db.Column(db.Integer)
 class OrderPieces(db.Model):
  order_id=db.Column(db.Integer,db.ForeignKey('order.id'),primary_key=True)
  pieces=db.Column(db.JSON,nullable=False)
@@ -281,7 +290,7 @@ tr:hover td{background:#314332}
 body{color-scheme:dark}header{padding:16px clamp(16px,4vw,48px)}main{max-width:1320px;margin:22px auto;padding:24px;width:calc(100% - 32px);box-sizing:border-box}nav a{border-radius:8px;text-decoration:none;padding:10px 12px}nav a[aria-current=page]{background:#354b2a;color:#d9ffb1;outline:1px solid #71984e}nav a[href='/new']{background:#a6ed50;color:#14200f;font-weight:800}nav a[href='/logout']{margin-left:auto}label{font-weight:650}input,select,textarea{color:#eef7e9!important;-webkit-text-fill-color:#eef7e9!important}label input,label select,label textarea,main input:not([type=hidden]){color:#eef7e9!important;-webkit-text-fill-color:#eef7e9!important}input[type=checkbox],input[type=radio]{accent-color:#a6ed50;min-height:0}a:focus-visible,button:focus-visible{outline:3px solid #a6ed50;outline-offset:3px}.stage-form{display:flex;gap:6px;align-items:center;margin:0}.stage-form select{font-size:13px;min-height:36px;padding:6px;max-width:210px}.stage-form button{font-size:12px;min-height:36px;padding:6px 10px}.stage-filter{display:flex;align-items:end;gap:10px;flex-wrap:wrap;margin:12px 0}.stage-filter label{margin:0;min-width:220px}.stage-filter button{min-height:42px}.order-client{font-weight:700}.store-caption{font-size:13px;color:#c0d5b9}.orders-table td{vertical-align:middle}
 @media(max-width:700px){main{width:calc(100% - 16px);padding:14px;margin:10px auto}nav a{padding:8px}nav a[href='/logout']{margin-left:0}.stage-filter label{min-width:0;flex:1}.stage-form select{max-width:180px}}
 }
-</style><header><div class="site-brand">{% if me and not login_page and active_brand_store %}{% if active_brand_store.logo %}<img src="{{url_for('store_brand_image',store_id=active_brand_store.id)}}" alt="Logomarca de {{active_brand_store.name}}">{% else %}<b>{{active_brand_store.name}}</b>{% endif %}{% else %}{% if login_page and has_general_logo %}<img src="{{url_for('general_brand_image')}}" alt="Logomarca do login">{% else %}<b>OS DSTAK</b>{% endif %}{% endif %}</div>{% if me and not login_page %}{% if active_brand_store %}<div class="store-caption">Loja atual: {{active_brand_store.name}}</div>{% endif %}<nav aria-label="Menu principal"><a href="/" {% if request.path=="/" %}aria-current="page"{% endif %}>Pedidos</a>{% if can('new') %}<a href="/new" {% if request.path=="/new" %}aria-current="page"{% endif %}>+ Nova OS</a>{% endif %}<a href="/search" {% if request.path=="/search" %}aria-current="page"{% endif %}>Pesquisar</a>{% if can('finance') %}<a href="/finance">Balanço</a>{% endif %}{% if can('reports') %}<a href="/reports">Relatórios</a>{% endif %}{% if can('stores') %}<a href="/stores">Outras Lojas</a>{% endif %}{% if can('logos') %}<a href="/logomarca">Logomarca</a>{% endif %}{% if me.role=='admin' %}<a href="/admin">Administração</a>{% endif %}<a href="/logout">Sair</a></nav>{% endif %}</header><main><h2>{{title}}</h2>'''+body+'</main></html>'
+</style><header><div class="site-brand">{% if me and not login_page and active_brand_store %}{% if active_brand_store.logo %}<img src="{{url_for('store_brand_image',store_id=active_brand_store.id)}}" alt="Logomarca de {{active_brand_store.name}}">{% else %}<b>{{active_brand_store.name}}</b>{% endif %}{% else %}{% if login_page and has_general_logo %}<img src="{{url_for('general_brand_image')}}" alt="Logomarca do login">{% else %}<b>OS DSTAK</b>{% endif %}{% endif %}</div>{% if me and not login_page %}{% if active_brand_store %}<div class="store-caption">Loja atual: {{active_brand_store.name}}</div>{% endif %}<nav aria-label="Menu principal"><a href="/" {% if request.path=="/" %}aria-current="page"{% endif %}>Pedidos</a>{% if can('new') %}<a href="/new" {% if request.path=="/new" %}aria-current="page"{% endif %}>+ Nova OS</a>{% endif %}{% if can("new") or can("edit") %}<a href="/rascunhos">Rascunhos</a>{% endif %}<a href="/search" {% if request.path=="/search" %}aria-current="page"{% endif %}>Pesquisar</a>{% if can('finance') %}<a href="/finance">Balanço</a>{% endif %}{% if can('reports') %}<a href="/reports">Relatórios</a>{% endif %}{% if can('stores') %}<a href="/stores">Outras Lojas</a>{% endif %}{% if can('logos') %}<a href="/logomarca">Logomarca</a>{% endif %}{% if me.role=='admin' %}<a href="/admin">Administração</a>{% endif %}<a href="/logout">Sair</a></nav>{% endif %}</header><main><h2>{{title}}</h2>'''+body+'</main></html>'
  return render_template_string(html,title=title,me=user,has_general_logo=bool(general_logo),login_page=login_page,active_brand_store=active_brand_store,csrf=session['csrf'],can=can,**ctx)
 @app.route('/health')
 def health():return {'ok':True}
@@ -520,7 +529,7 @@ def change_order_deletion(id,restore):
  db.session.commit()
  return redirect('/?view=deleted' if restore else '/',code=303)
 
-FORM='''<form method="post" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{csrf}}"><div class="grid"><label>Atendente<input name="attendant" value="{{o.attendant if o else ''}}" required></label><label>Cliente<input name="client" value="{{o.client if o else ''}}" required></label><label>WhatsApp<input name="phone" value="{{o.phone if o else ''}}"></label><label>Data de entrega<input type="date" name="delivery" value="{{o.delivery if o else ''}}"></label><label>Localização do material<select name="material_stage" required>{% if o and current_stage=='Não informado' %}<option selected>Não informado</option>{% endif %}{% for stage in stages %}<option {% if stage==current_stage %}selected{% endif %}>{{stage}}</option>{% endfor %}</select></label></div><section aria-labelledby="pieces-title" style="margin:16px 0">
+FORM='''<form id="order-form" method="post" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="draft_id" value="{{draft_id}}"><div style="display:flex;gap:12px;align-items:center;margin-bottom:12px"><span id="draft-status" role="status">Rascunho ainda não salvo</span><button type="button" id="save-draft">Salvar rascunho</button></div><div id="draft-error" role="alert" style="color:#ffb454"></div><div class="grid"><label>Atendente<input name="attendant" value="{{o.attendant if o else ''}}" required></label><label>Cliente<input name="client" value="{{o.client if o else ''}}" required></label><label>WhatsApp<input name="phone" value="{{o.phone if o else ''}}"></label><label>Data de entrega<input type="date" name="delivery" value="{{o.delivery if o else ''}}"></label><label>Localização do material<select name="material_stage" required>{% if o and current_stage=='Não informado' %}<option selected>Não informado</option>{% endif %}{% for stage in stages %}<option {% if stage==current_stage %}selected{% endif %}>{{stage}}</option>{% endfor %}</select></label></div><section aria-labelledby="pieces-title" style="margin:16px 0">
 <h3 id="pieces-title">Peças do pedido</h3>
 <p>Adicione uma peça para cada modelo e preencha as quantidades pedidas.</p>
 <div id="pieces"></div>
@@ -739,6 +748,47 @@ for (const group of document.querySelectorAll('[data-payments]')) {
  group.querySelector('[data-add-payment]').addEventListener('click', addPaymentRow);
  addPaymentRow();
 }
+</script><script>
+(()=>{
+ const form=document.getElementById('order-form'), status=document.getElementById('draft-status'), err=document.getElementById('draft-error');
+ const key=form.elements.draft_id.value, scope={{draft_scope|tojson}}, storageKey='osdraft:'+scope+':'+key;
+ const orderId={{(o.id if o else '')|tojson}};
+ let server={{draft_payload|tojson}}, local=null;
+ try{local=JSON.parse(localStorage.getItem(storageKey)||'null');}catch{}
+ const restored=local||server;
+ if(Object.keys(restored).length){
+  for(const [k,v] of Object.entries(restored)){
+   if(['pieces','art_models','pay_amount','pay_method'].includes(k))continue;
+   const el=form.elements.namedItem(k);if(el && 'value' in el)el.value=v[0]||'';
+  }
+  try{if(restored.art_models){artModels.splice(0,artModels.length,...JSON.parse(restored.art_models[0]));renderArtModels();}
+  if(restored.pieces){piecesList.replaceChildren();JSON.parse(restored.pieces[0]).forEach(addPiece);}
+  if(restored.pay_amount){const group=form.querySelector('[data-payments]'), rows=group.querySelector('[data-payment-rows]');rows.replaceChildren();restored.pay_amount.forEach((v,i)=>{group.querySelector('[data-add-payment]').click();const row=rows.lastElementChild;row.querySelector('input').value=v;row.querySelector('select').value=restored.pay_method[i]||'';});}
+  }catch(e){err.textContent='Parte do rascunho não pôde ser recuperada.';}
+ }
+ function collect(){
+  document.getElementById('pieces-data').value=JSON.stringify([...piecesList.children].map(row=>({...Object.fromEntries([...row.querySelectorAll('[data-field]:enabled')].map(el=>[el.dataset.field,el.value])),quantities:Object.fromEntries([...row.querySelectorAll('[data-size]:enabled')].filter(el=>Number(el.value)>0).map(el=>[el.dataset.size,Number(el.value)]))})));
+  document.getElementById('art-models').value=JSON.stringify(artModels);
+  const data=new FormData(form);data.set('draft_order',orderId);
+  const payload={};for(const [k,v] of data){if(typeof v==='string'&&!['csrf','draft_id','draft_order'].includes(k))(payload[k]??=[]).push(v);}
+  return {data,payload};
+ }
+ let last='',busy=false,submitting=false;
+ async function persist(force=false){
+  if(busy||submitting||readingArt)return;
+  const {data,payload}=collect(), snapshot=JSON.stringify(payload);
+  if(!force&&snapshot===last)return;
+  let localOk=false;try{localStorage.setItem(storageKey,snapshot);localOk=true;}catch{}
+  busy=true;status.textContent='Salvando rascunho…';
+  try{const res=await fetch('/rascunhos/salvar',{method:'POST',body:data});if(!res.ok)throw Error();const result=await res.json();if(!result.ok)throw Error();last=snapshot;status.textContent='Rascunho salvo no servidor';if(result.saved_order_id){try{localStorage.removeItem(storageKey);}catch{}}}
+  catch{status.textContent=localOk?'Rascunho salvo neste navegador; aguardando conexão':'Rascunho não salvo — tente novamente';}
+  finally{busy=false;}
+ }
+ document.getElementById('save-draft').addEventListener('click',()=>persist(true));
+ setInterval(()=>persist(),5000);
+ form.addEventListener('submit',()=>{submitting=true;const {payload}=collect();try{localStorage.setItem(storageKey,JSON.stringify(payload));}catch{}});
+ window.addEventListener('pagehide',()=>{if(!submitting){try{localStorage.setItem(storageKey,JSON.stringify(collect().payload));}catch{}}});
+})();
 </script>'''
 PIECE_KINDS=('Camisa','Short','Painel','Jaleco','Calça')
 PRODUCTS=('Sublimação','Bordado','Serigrafia')
@@ -852,6 +902,48 @@ def submitted_art_models(raw,previous):
  if sum(len(model['image']) for model in result)>6000000:abort(400)
  return result
 
+def draft_owned(key,order_id=None,lock=False):
+ if not re.fullmatch(r'[a-f0-9-]{36}',key or ''):abort(400)
+ q=OrderDraft.query.filter_by(id=key)
+ d=(q.with_for_update() if lock else q).first()
+ if d and (d.user_id!=me().id or d.store_id!=selected_store() or d.order_id!=order_id):abort(403)
+ return d
+
+def draft_store(key,order_id,payload):
+ d=draft_owned(key,order_id,True)
+ if not d:
+  d=OrderDraft(id=key,user_id=me().id,store_id=selected_store(),order_id=order_id,payload={})
+  db.session.add(d)
+ if not d.saved_order_id:
+  d.payload=payload;d.updated=datetime.utcnow()
+ return d
+
+@app.route('/rascunhos')
+def drafts():
+ if not (can('new') or can('edit')):abort(403)
+ rows=OrderDraft.query.filter_by(user_id=me().id,store_id=selected_store(),saved_order_id=None).order_by(OrderDraft.updated.desc()).all()
+ return page('Rascunhos','''<p>Pedidos ainda não salvos definitivamente.</p>{% for d in rows %}<div style="padding:12px;border-bottom:1px solid #648b4a"><b>{{(d.payload.get('client') or ['Cliente não informado'])[0] or 'Cliente não informado'}}</b> · {{d.updated.strftime('%d/%m %H:%M')}} UTC <a href="{{('/os/'+d.order_id|string+'/edit') if d.order_id else '/new'}}?draft={{d.id}}">Continuar</a><form method="post" action="/rascunhos/{{d.id}}/excluir" style="display:inline" onsubmit="return confirm('Excluir este rascunho?')"><input type="hidden" name="csrf" value="{{csrf}}"><button>Excluir</button></form></div>{% else %}<p>Nenhum rascunho salvo no servidor.</p>{% endfor %}''',rows=rows)
+
+@app.route('/rascunhos/<key>/excluir',methods=['POST'])
+def discard_draft(key):
+ d=OrderDraft.query.filter_by(id=key,user_id=me().id,store_id=selected_store(),saved_order_id=None).first_or_404()
+ db.session.delete(d);db.session.commit()
+ return redirect('/rascunhos')
+
+@app.route('/rascunhos/salvar',methods=['POST'])
+def autosave_draft():
+ if selected_store() is None:abort(403)
+ key=request.form.get('draft_id')
+ order_id=request.form.get('draft_order',type=int)
+ if not can('edit' if order_id else 'new'):abort(403)
+ if order_id:
+  o=order_query().filter_by(id=order_id).first_or_404()
+  if not access(o) or o.store_id!=selected_store():abort(403)
+ payload={k:v for k,v in request.form.lists() if k not in ('csrf','draft_id','draft_order')}
+ d=draft_store(key,order_id,payload)
+ db.session.commit()
+ return jsonify(ok=True,saved_order_id=d.saved_order_id)
+
 def order_form(title,o=None):
  pieces=order_pieces(o)
  options=order_form_options(pieces,o.method if o else None)
@@ -862,7 +954,10 @@ def order_form(title,o=None):
    method=pm.method if pm else o.method
    if method and method not in options['method']:options['method'].append(method)
    existing_payments.append((payment,method))
- return page(title,FORM,o=o,stages=MATERIAL_STAGES,current_stage=material_stage(o) if o else 'Design',pieces=pieces,kinds=options['kind'],products=options['product'],
+ key=request.args.get('draft') or str(uuid.uuid4())
+ d=draft_owned(key,o.id if o else None)
+ if d and d.saved_order_id:return redirect('/os/'+str(d.saved_order_id))
+ return page(title,FORM,o=o,draft_id=key,draft_payload=d.payload if d else {},draft_scope=str(me().id)+':'+str(selected_store()),stages=MATERIAL_STAGES,current_stage=material_stage(o) if o else 'Design',pieces=pieces,kinds=options['kind'],products=options['product'],
              collars=options['collar'],sleeves=options['sleeve'],size_options=tuple(dict.fromkeys((*options['shirt_size'],*options['size']))),
              shirt_sizes=options['shirt_size'],other_sizes=options['size'],babylook_sizes=(*BABYLOOK_SIZES,'Babylook'),
              methods=options['method'],fabrics=options['fabric'],art_models=order_art_models(o),existing_payments=existing_payments)
@@ -906,18 +1001,43 @@ def save(o):
  if stage in MATERIAL_STAGES:db.session.merge(OrderLocation(order_id=o.id,stage=stage))
  elif stage not in (None,'Não informado'):abort(400)
  record_payments(o.id,entries)
+def commit_draft_order(o):
+ key=request.form.get('draft_id') or str(uuid.uuid4())
+ oid=o.id if o else None
+ payload={k:v for k,v in request.form.lists() if k not in ('csrf','draft_id','draft_order')}
+ d=draft_store(key,oid,payload)
+ if d.saved_order_id:return redirect('/os/'+str(d.saved_order_id))
+ db.session.commit()
+ try:
+  d=draft_owned(key,oid,True)
+  if d.saved_order_id:return redirect('/os/'+str(d.saved_order_id))
+  if oid:
+   o=order_query().filter_by(id=oid).with_for_update().first_or_404()
+   if not access(o):abort(403)
+  else:
+   o=Order(store_id=selected_store());db.session.add(o)
+  save(o);db.session.flush()
+  d.saved_order_id=o.id;d.payload={}
+  db.session.commit()
+  return redirect('/os/'+str(o.id),code=303)
+ except Exception as exc:
+  db.session.rollback()
+  app.logger.exception('Falha ao salvar OS; rascunho preservado')
+  message=exc.description if isinstance(exc,HTTPException) and exc.code==400 else 'Não foi possível salvar o pedido. Revise os campos e tente novamente.'
+  return page('Pedido não salvo','''<p>{{message}}</p><p>Rascunho preservado.</p><a href="{{target}}">Continuar editando</a>''',message=message,target=('/os/'+str(oid)+'/edit' if oid else '/new')+'?draft='+key),400
+
 @app.route('/new',methods=['GET','POST'])
 def new():
  if request.method=='POST':
   if selected_store() is None:abort(403)
-  o=Order(store_id=selected_store());db.session.add(o);save(o);db.session.commit();return redirect('/os/'+str(o.id))
+  return commit_draft_order(None)
  return order_form('Nova OS')
 @app.route('/os/<int:id>/edit',methods=['GET','POST'])
 def edit(id):
  if request.method=='POST':
   o=order_query().filter_by(id=id).with_for_update().first_or_404()
   if not access(o):abort(403)
-  save(o);db.session.commit();return redirect('/os/'+str(id))
+  return commit_draft_order(o)
  o=order_query().filter_by(id=id).first_or_404()
  if not access(o):abort(403)
  return order_form('Editar OS',o)
