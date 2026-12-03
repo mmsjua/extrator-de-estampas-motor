@@ -778,6 +778,7 @@ for (const group of document.querySelectorAll('[data-payments]')) {
  const form=document.getElementById('order-form'), status=document.getElementById('draft-status'), err=document.getElementById('draft-error');
  const key=form.elements.draft_id.value, scope={{draft_scope|tojson}}, storageKey='osdraft:'+scope+':'+key;
  const orderId={{(o.id if o else '')|tojson}};
+ form.action=location.pathname;
  let server={{draft_payload|tojson}}, local=null;
  try{local=JSON.parse(localStorage.getItem(storageKey)||'null');}catch{}
  const restored=local||server;
@@ -815,8 +816,8 @@ for (const group of document.querySelectorAll('[data-payments]')) {
   busy=true;status.textContent='Salvando rascunho…';
   let localOk=false;try{localStorage.setItem(storageKey,snapshot);localOk=true;}catch{}
   localOk=(await backup(payload))||localOk;
-  try{const res=await fetch('/rascunhos/salvar',{method:'POST',body:data});if(!res.ok)throw Error();const result=await res.json();if(!result.ok)throw Error();last=snapshot;status.textContent='Rascunho salvo no servidor';if(result.saved_order_id){await clearBackup();}}
-  catch{status.textContent=localOk?'Rascunho salvo neste navegador; aguardando conexão':'Rascunho não salvo — tente novamente';}
+  try{const res=await fetch('/rascunhos/salvar',{method:'POST',body:data});if(!res.ok)throw Error();const result=await res.json();if(!result.ok||result.draft_id!==key)throw Error();last=snapshot;if(result.saved_order_id){await clearBackup();status.textContent='Pedido salvo definitivamente';}else{status.textContent='Rascunho salvo no servidor — disponível na aba Rascunhos';}}
+  catch{status.textContent=localOk?'Cópia local salva — ainda NÃO aparece na aba Rascunhos; tentando enviar':'Rascunho não salvo — tente novamente';}
   finally{busy=false;}
  }
  document.getElementById('save-draft').addEventListener('click',()=>persist(true));
@@ -826,7 +827,21 @@ for (const group of document.querySelectorAll('[data-payments]')) {
  window.addEventListener('online',()=>persist(true));
  document.addEventListener('visibilitychange',()=>{if(document.hidden&&dirty&&!submitting){changed();persist(true);}});
  setInterval(()=>persist(),5000);
- form.addEventListener('submit',event=>{if(submitting){event.preventDefault();return;}if(event.defaultPrevented)return;submitting=true;const {payload}=collect();try{localStorage.setItem(storageKey,JSON.stringify(payload));}catch{}});
+ form.addEventListener('submit',async event=>{
+  event.preventDefault();if(submitting||readingArt)return;
+  submitting=true;const {data,payload}=collect();
+  try{localStorage.setItem(storageKey,JSON.stringify(payload));}catch{}
+  await backup(payload);
+  try{
+   const res=await fetch(form.action,{method:'POST',body:data,redirect:'follow'});
+   const target=new URL(res.url,location.href);
+   if(res.ok&&res.redirected&&target.origin===location.origin&&/^\/os\/\d+$/.test(target.pathname)){
+    await clearBackup();location.assign(target.href);return;
+   }
+   err.textContent='Pedido não confirmado. O rascunho foi mantido. Revise os dados e tente novamente.';
+  }catch{err.textContent='Falha de conexão. O rascunho foi mantido.';}
+  finally{submitting=false;dirty=true;persist(true);}
+ });
  window.addEventListener('pagehide',()=>{if(!submitting&&dirty){const {payload}=collect();try{localStorage.setItem(storageKey,JSON.stringify(payload));}catch{}backup(payload);}});
 })();
 </script>'''
@@ -982,7 +997,7 @@ def autosave_draft():
  payload={k:v for k,v in request.form.lists() if k not in ('csrf','draft_id','draft_order')}
  d=draft_store(key,order_id,payload)
  db.session.commit()
- return jsonify(ok=True,saved_order_id=d.saved_order_id)
+ return jsonify(ok=True,draft_id=d.id,saved_order_id=d.saved_order_id)
 
 def order_form(title,o=None):
  pieces=order_pieces(o)
