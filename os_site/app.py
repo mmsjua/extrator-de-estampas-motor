@@ -115,7 +115,9 @@ def order_query(deleted=False):
 def visible_orders(deleted=False):
  sid=selected_store()
  return order_query(deleted).filter_by(store_id=sid) if sid is not None else order_query(deleted).filter(Order.id==-1)
-def paid(o):return sum((x.amount for x in Payment.query.filter_by(order_id=o.id)),Decimal(0))
+def paid(o):
+ if o.id is None:return Decimal(0)
+ return sum((x.amount for x in Payment.query.filter_by(order_id=o.id)),Decimal(0))
 def payment_breakdown(o):
  totals={}
  rows=(db.session.query(Payment.amount,PaymentMethod.method)
@@ -139,7 +141,7 @@ def payment_entries(form,methods):
  entries=[]
  for raw,method in zip(amounts,names):
   amount=money_amount(raw)
-  if not amount and not method:continue
+  if not amount:continue
   if not amount or method not in methods:abort(400)
   entries.append((amount,method))
  return entries
@@ -160,7 +162,7 @@ def protect():
   if request.endpoint=='login':return redirect('/' if me() else '/login?expired=1',code=303)
   abort(403)
  if request.endpoint not in ('setup','login','health','forgot_password','reset_password','general_brand_image') and not me():return redirect('/login')
- gates={'home':'orders','detail':'orders','search':'orders','download_order_file':'orders','new':'new','edit':'edit','change_order_deletion':'delete','complete_order':'finish','change_material_stage':'stage','pay':'pay','finance':'finance','reports':'reports','manage_logos':'logos','stores_panel':'stores'}
+ gates={'home':'orders','detail':'orders','search':'orders','download_order_file':'orders','new':'new','edit':'edit','change_order_deletion':'delete','complete_order':'finish','reopen_order':'finish','change_material_stage':'stage','pay':'pay','finance':'finance','reports':'reports','manage_logos':'logos','stores_panel':'stores'}
  permission=gates.get(request.endpoint)
  if permission and not can(permission):abort(403)
 def general_brand():
@@ -466,14 +468,14 @@ def home():
 </div>
 <form method="get" class="no-print stage-filter"><input type="hidden" name="view" value="{{'deleted' if deleted else 'completed' if completed else ''}}"><input type="hidden" name="due" value="{{due_filter or ''}}"><label>Localização do material<select name="stage" onchange="this.form.submit()"><option value="">Todos os setores</option>{% for stage in stages %}<option {% if stage==stage_filter %}selected{% endif %}>{{stage}}</option>{% endfor %}</select></label><button>Filtrar</button></form><div class="orders-table-wrap">
 <table class="orders-table">
-<thead><tr><th>OS</th><th>Cliente</th><th>Localização do material</th><th>Data do pedido</th><th>Entrega</th>{% if show_due %}<th>Prazo</th>{% endif %}<th>Pagamento</th>{% if show_due or deleted %}<th>Ação</th>{% endif %}</tr></thead>
+<thead><tr><th>OS</th><th>Cliente</th><th>Localização do material</th><th>Data do pedido</th><th>Entrega</th>{% if show_due %}<th>Prazo</th>{% endif %}<th>Pagamento</th><th>Ação</th></tr></thead>
 <tbody>{% for order,delivery,status in rows %}
 <tr><td>{% if deleted %}{{'%06d'|format(order.id)}}{% else %}<a href="/os/{{order.id}}">{{'%06d'|format(order.id)}}</a>{% endif %}</td><td>{% if deleted %}{{order.client}}{% else %}<a class="order-client" href="/os/{{order.id}}">{{order.client}}</a>{% endif %}</td><td>{% if show_due and can("stage") %}<form class="stage-form" method="post" action="/os/{{order.id}}/localizacao"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="due" value="{{due_filter or ''}}"><input type="hidden" name="filter_stage" value="{{stage_filter}}"><select name="stage" aria-label="Localização da OS {{order.id}}">{% for stage in stages %}<option {% if stage==material_stage(order) %}selected{% endif %}>{{stage}}</option>{% endfor %}</select><button type="submit">Salvar</button></form>{% else %}{{material_stage(order)}}{% endif %}</td>
 <td>{{local_order_date(order.created)}}</td><td>{{delivery.strftime('%d/%m/%Y') if delivery else '—'}}</td>
 {% if show_due %}<td><span class="due-badge {{status}}">{{statuses[status]}}</span></td>{% endif %}
 <td>{{pct(order)}}% pago</td>
-{% if show_due or deleted %}<td>{% if can("delete" if deleted else "finish") %}<form method="post" action="/os/{{order.id}}/{{'restaurar' if deleted else 'finalizar'}}"><input type="hidden" name="csrf" value="{{csrf}}"><button type="submit" class="orders-finish">{{'Restaurar pedido' if deleted else 'Finalizar pedido'}}</button></form>{% endif %}</td>{% endif %}
-</tr>{% else %}<tr><td colspan="{{8 if show_due else 7 if deleted else 6}}">Nenhum pedido {{'excluído' if deleted else 'finalizado' if completed else 'em aberto'}} neste filtro.</td></tr>{% endfor %}</tbody></table></div></section>''',
+<td>{% if can("delete" if deleted else "finish") %}<form method="post" action="/os/{{order.id}}/{{'restaurar' if deleted else 'reabrir' if completed else 'finalizar'}}"><input type="hidden" name="csrf" value="{{csrf}}"><button type="submit" class="orders-finish">{{'Restaurar pedido' if deleted else 'Reabrir pedido' if completed else 'Finalizar pedido'}}</button></form>{% endif %}</td>
+</tr>{% else %}<tr><td colspan="{{8 if show_due else 7}}">Nenhum pedido {{'excluído' if deleted else 'finalizado' if completed else 'em aberto'}} neste filtro.</td></tr>{% endfor %}</tbody></table></div></section>''',
  rows=rows,completed=completed,deleted=deleted,show_due=show_due,due_filter=due_filter,statuses=DUE_STATUSES,
  store=store,pct=pct,local_order_date=local_order_date,stages=(*MATERIAL_STAGES,'Não informado'),stage_filter=stage_filter,material_stage=material_stage)
 
@@ -495,6 +497,16 @@ def complete_order(id):
  if not db.session.get(OrderCompletion,id):
   db.session.add(OrderCompletion(order_id=id))
   db.session.commit()
+ return redirect('/',code=303)
+
+@app.route('/os/<int:id>/reabrir',methods=['POST'])
+def reopen_order(id):
+ order=order_query().filter_by(id=id).with_for_update().first_or_404()
+ if order.store_id!=selected_store() or not access(order):abort(403)
+ marker=db.session.get(OrderCompletion,id)
+ if marker:db.session.delete(marker)
+ activity('Reabriu OS '+str(id))
+ db.session.commit()
  return redirect('/',code=303)
 
 @app.route('/os/<int:id>/excluir',methods=['POST'],defaults={'restore':False})
@@ -548,7 +560,7 @@ FORM='''<form method="post" enctype="multipart/form-data"><input type="hidden" n
 <button type="button">Remover imagem</button></div></template>
 </section><label>Observações<textarea name="notes" style="width:100%">{{o.notes if o else ''}}</textarea></label><div class="grid"><label>Valor total<input name="total" type="number" step=".01" min="0" value="{{o.total if o else ''}}" required></label></div><fieldset data-payments style="margin:12px 0;padding:12px;border:1px solid #648b4a;border-radius:8px">
 <legend>Pagamentos recebidos</legend>
-<div data-payment-rows></div>
+{% if existing_payments %}<h3>Pagamentos já registrados</h3><p>Altere a forma sem lançar novamente o valor recebido.</p>{% for payment,method in existing_payments %}<label>R$ {{payment.amount}} — Forma de pagamento<select name="existing_method_{{payment.id}}"><option value="" disabled {% if not method %}selected{% endif %}>Selecione</option>{% for m in methods %}<option {% if m==method %}selected{% endif %}>{{m}}</option>{% endfor %}</select></label>{% endfor %}{% endif %}<p>Novos recebimentos (opcional). Preencha o valor somente se recebeu outro pagamento.</p><div data-payment-rows></div>
 <template data-payment-template><div class="grid" style="align-items:end">
 <label>Forma de pagamento<select name="pay_method"><option value="">Selecione</option>{% for method in methods %}<option>{{method}}</option>{% endfor %}</select></label>
 <label>Valor recebido<input name="pay_amount" type="number" min=".01" step=".01" placeholder="0,00"></label>
@@ -696,7 +708,7 @@ for (const group of document.querySelectorAll('[data-payments]')) {
   const row = template.content.firstElementChild.cloneNode(true);
   const method = row.querySelector('select');
   const amount = row.querySelector('input');
-  method.addEventListener('change', () => { amount.required = Boolean(method.value); });
+  method.addEventListener('change', () => { amount.required = false; });
   amount.addEventListener('input', () => { method.required = Boolean(amount.value); });
   row.querySelector('[data-remove-payment]').addEventListener('click', () => { row.remove(); });
   rows.append(row);
@@ -812,16 +824,34 @@ def submitted_art_models(raw,previous):
 def order_form(title,o=None):
  pieces=order_pieces(o)
  options=order_form_options(pieces,o.method if o else None)
+ existing_payments=[]
+ if o and can('pay'):
+  for payment in Payment.query.filter_by(order_id=o.id).all():
+   pm=db.session.get(PaymentMethod,payment.id)
+   method=pm.method if pm else o.method
+   if method and method not in options['method']:options['method'].append(method)
+   existing_payments.append((payment,method))
  return page(title,FORM,o=o,stages=MATERIAL_STAGES,current_stage=material_stage(o) if o else 'Design',pieces=pieces,kinds=options['kind'],products=options['product'],
              collars=options['collar'],sleeves=options['sleeve'],size_options=tuple(dict.fromkeys((*options['shirt_size'],*options['size']))),
              shirt_sizes=options['shirt_size'],other_sizes=options['size'],babylook_sizes=(*BABYLOOK_SIZES,'Babylook'),
-             methods=options['method'],fabrics=options['fabric'],art_models=order_art_models(o))
+             methods=options['method'],fabrics=options['fabric'],art_models=order_art_models(o),existing_payments=existing_payments)
 
 def save(o):
  f=request.form
  options=order_form_options(order_pieces(o) if o.id is not None else (),o.method)
+ if o.id is not None:
+  for method in payment_breakdown(o):
+   if method not in options['method']:options['method'].append(method)
  pieces=submitted_pieces(f.get('pieces'),options)
  entries=payment_entries(f,options['method'])
+ if entries and not can('pay'):abort(403)
+ if o.id is not None and can('pay'):
+  for payment in Payment.query.filter_by(order_id=o.id).all():
+   key='existing_method_'+str(payment.id)
+   if key in f:
+    method=f[key]
+    if method not in options['method']:abort(400)
+    db.session.merge(PaymentMethod(payment_id=payment.id,method=method))
  if 'entry' in f and money_amount(f['entry']):abort(400)
  for k in ('attendant','client','phone','delivery','notes'):setattr(o,k,f.get(k,''))
  o.product,o.collar,o.sleeve=(pieces[0][k] for k in ('product','collar','sleeve'))
@@ -832,7 +862,7 @@ def save(o):
  elif f.get('art','').startswith('data:image/') and len(f['art'])<5000000:
   o.art=f['art']
  total=money_amount(f.get('total'))
- if sum(amount for amount,_ in entries)>total-paid(o):abort(400)
+ if sum(amount for amount,_ in entries)>total-paid(o):abort(400,description='O total do pedido não pode ser menor que os pagamentos já recebidos mais os novos recebimentos.')
  o.total=total;db.session.flush()
  record=db.session.get(OrderPieces,o.id)
  if record:record.pieces=pieces
@@ -1102,7 +1132,7 @@ for (const group of document.querySelectorAll('[data-payments]')) {
   const row = template.content.firstElementChild.cloneNode(true);
   const method = row.querySelector('select');
   const amount = row.querySelector('input');
-  method.addEventListener('change', () => { amount.required = Boolean(method.value); });
+  method.addEventListener('change', () => { amount.required = false; });
   amount.addEventListener('input', () => { method.required = Boolean(amount.value); });
   row.querySelector('[data-remove-payment]').addEventListener('click', () => { row.remove(); });
   rows.append(row);
