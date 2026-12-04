@@ -10,8 +10,8 @@
 <h1>Orçamento nº {{q.id}}</h1><p><b>Cliente:</b> {{q.client_data.name}} · {{q.client_data.contact}}</p><p><b>Emissão:</b> {{q.created|when}} · <b>Válido até:</b> {{q.expires|when}}</p>
 {{lines(q['items'],true)}}<p>{{q.notes}}</p><dl><dt>Valor original</dt><dd>{{q.gross|brl}}</dd><dt>Descontos</dt><dd>{{(q.gross-q.total)|brl}}</dd><dt>Total</dt><dd>{{q.total|brl}}</dd></dl>
 {% elif kind=='producao' %}
-<h1>OS {{'%04d'|format(o.serial)}}-{{'%02d'|format(p.seq)}} · Produção</h1>
-<p><b>Cliente:</b> {{o.client_data.name}} · <b>Entrega:</b> {{p.due|when}}</p><p><b>Etapa:</b> {{p.stage}} · <b>Pagamento:</b> {{p.pct}}%</p>
+<h1>OS {{o.source_ref or ('%04d'|format(o.serial))}}-{{'%02d'|format(p.seq)}} · Produção</h1>
+<p><b>Cliente:</b> {{o.client_data.name}} · <b>Entrega:</b> {{p.due|when}}</p><p><b>Etapa:</b> {{p.stage}} · {% if o.copied %}<b>Cópia de consulta, sem pagamentos importados.</b>{% else %}<b>Pagamento:</b> {{p.pct}}%{% endif %}</p>
 {% if p.artwork.startswith('/artes/') %}<img class="art" src="{{p.artwork}}" alt="Arte desta ordem de serviço">{% elif p.artwork %}<p><a href="{{p.artwork}}" rel="noreferrer">Abrir arte</a></p>{% endif %}
 {{lines(p['items'])}}
 {% elif kind in ('interno','cliente') %}

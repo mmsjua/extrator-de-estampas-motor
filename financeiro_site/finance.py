@@ -9,6 +9,7 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from zoneinfo import ZoneInfo
 from flask import Blueprint, abort, jsonify, render_template, request, session
 from werkzeug.security import check_password_hash, generate_password_hash
+from copy_seed import COPY_PREFIX, is_copy, seed_readonly
 
 bp = Blueprint('finance', __name__)
 METHODS = ('Dinheiro', 'PIX', 'Crédito', 'Débito')
@@ -75,6 +76,7 @@ def db_open():
     from app import cashdb
     db=cashdb()
     db.executescript(SCHEMA)
+    seed_readonly(db)
     return db
 
 def account(db,name):
@@ -142,6 +144,8 @@ def part_list(db,oid):
 def detail(db,s,oid):
     r=dict(order(db,s,oid))
     r['client_data']=dict(client(db,s,r['client']))
+    r['copied']=is_copy(r.get('external'))
+    r['source_ref']=r['external'][len(COPY_PREFIX):] if r['copied'] else None
     r['parts']=part_list(db,oid)
     for p in r['parts']:
         p['items']=obj(p['items'])
@@ -506,13 +510,16 @@ def api(endpoint):
             if endpoint=='orcamentos':
                 return jsonify([quote_view(db,s,q) for q in rows(db,'SELECT * FROM f_quotes WHERE store=? ORDER BY id DESC LIMIT 200',(s,))])
             if endpoint=='pedidos':
-                data=rows(db,"SELECT o.id,o.serial,o.actor,o.created,c.name customer,(SELECT COUNT(*) FROM f_parts p WHERE p.order_id=o.id) count,(SELECT COUNT(*) FROM f_parts p WHERE p.order_id=o.id AND p.seq>1 AND p.stage NOT IN ('Entregue','Cancelada')) extras,(SELECT COUNT(*) FROM f_parts p WHERE p.order_id=o.id AND p.stage='Cancelada') cancellations FROM f_orders o JOIN f_clients c ON c.id=o.client WHERE o.store=? ORDER BY o.id DESC LIMIT 300",(s,))
+                data=rows(db,"SELECT o.id,o.serial,o.actor,o.created,o.external,c.name customer,(SELECT COUNT(*) FROM f_parts p WHERE p.order_id=o.id) count,(SELECT COUNT(*) FROM f_parts p WHERE p.order_id=o.id AND p.seq>1 AND p.stage NOT IN ('Entregue','Cancelada')) extras,(SELECT COUNT(*) FROM f_parts p WHERE p.order_id=o.id AND p.stage='Cancelada') cancellations FROM f_orders o JOIN f_clients c ON c.id=o.client WHERE o.store=? ORDER BY o.id DESC LIMIT 300",(s,))
+                for o in data:
+                    x=o.pop('external')
+                    o['source_ref']=x[len(COPY_PREFIX):] if is_copy(x) else None
                 return jsonify(data)
             m=re.fullmatch(r'pedidos/(\d+)',endpoint)
             if m:
                 data=detail(db,s,int(m[1]))
                 if not finance:
-                    data={'id':data['id'],'serial':data['serial'],'name':data['client_data']['name'],'parts':[production_view(x) for x in data['parts']]}
+                    data={'id':data['id'],'serial':data['serial'],'name':data['client_data']['name'],'copied':data['copied'],'source_ref':data['source_ref'],'parts':[production_view(x) for x in data['parts']]}
                 return jsonify(data)
             raise Problem('Página não encontrada.',404)
         d=body()
@@ -591,7 +598,7 @@ def api(endpoint):
             need(u,'administrar')
             if d.get('schema')!='dstak-os-teste/1': raise Problem('Use o formato de intercâmbio DSTAK de teste.')
             reference=text(d.get('external'),100)
-            if not reference: raise Problem('A referência da OS é obrigatória.')
+            if not reference or is_copy(reference): raise Problem('Informe uma referência válida para a OS.')
             previous=one(db,'SELECT id FROM f_orders WHERE store=? AND external=?',(s,reference))
             if previous: return jsonify(detail(db,s,previous['id']))
             person=d.get('customer')
@@ -610,6 +617,7 @@ def api(endpoint):
             cid=integer(d.get('client'),1,10**12)
             client(db,s,cid)
             external=text(d.get('external'),100) or None
+            if is_copy(external): raise Problem('Referência reservada para cópias de consulta.')
             if external and one(db,'SELECT 1 FROM f_orders WHERE store=? AND external=?',(s,external)): raise Problem('Essa referência já está vinculada a um pedido.',409)
             oid=add_order(db,s,n,cid,text(d.get('notes'),1600),external)
             pid=add_part(db,oid,n,price_lines(db,s,u,d),d)
@@ -632,6 +640,7 @@ def api(endpoint):
         elif (m:=re.fullmatch(r'pedidos/(\d+)/(extra|receber|estornar|autorizar-devolucao|realizar-devolucao|status)',endpoint)):
             o=order(db,s,int(m[1]))
             action=m[2]
+            if is_copy(o['external']): raise Problem('Esta OS é uma cópia de consulta, sem movimentações.',409)
             if action=='extra':
                 pid=add_part(db,o['id'],n,price_lines(db,s,u,d),d)
                 log(db,s,n,'OS extra criada',pid,{'order':o['id']})
@@ -682,11 +691,12 @@ def document(kind,id):
             return render_template('document.html',kind=kind,store=s,q=q)
         if kind in ('interno','cliente','producao'):
             o=detail(db,s,id)
+            if o['copied'] and kind!='producao': abort(404)
             p=None
             if kind=='producao':
                 p=next((production_view(x) for x in o['parts'] if x['id']==request.args.get('os',type=int)),None)
                 if not p: raise Problem('Escolha a OS vinculada a imprimir.',404)
-                o={'serial':o['serial'],'client_data':{'name':o['client_data']['name']}}
+                o={'serial':o['serial'],'copied':o['copied'],'source_ref':o['source_ref'],'client_data':{'name':o['client_data']['name']}}
             return render_template('document.html',kind=kind,store=s,o=o,p=p)
         if kind in ('caixa','dia'):
             if kind=='caixa':

@@ -268,32 +268,32 @@ async function ordersPage(){
    const os=await api('pedidos');
    return [heading(me.finance?'Abra um pedido para acompanhar suas OS, pagamentos e etapas.':'Acompanhe as OS da sua loja e encaminhe para a próxima etapa.',me.finance?button('Novo pedido',()=>pricingForm('order','pedidos'),true):null,me.master?button('Importar OS de teste',importOrder):null),
      section('Pedidos da loja',table(['Pedido','Cliente','OS vinculadas','Avisos de produção','Atendente','Abertura','Ação'],os.map(x=>[
-       String(x.serial).padStart(4,'0'),x.customer,x.count,[(x.extras?x.extras+' extra(s) em aberto':'') , (x.cancellations?x.cancellations+' cancelada(s)':'')].filter(Boolean).join(' · ')||'—',x.actor,fmt(x.created),button('Abrir',()=>{orderId=x.id;load()})
+       x.source_ref?'OS '+x.source_ref+' · Cópia':String(x.serial).padStart(4,'0'),x.customer,x.count,[(x.extras?x.extras+' extra(s) em aberto':'') , (x.cancellations?x.cancellations+' cancelada(s)':'')].filter(Boolean).join(' · ')||'—',x.actor,fmt(x.created),button('Abrir',()=>{orderId=x.id;load()})
      ])))];
  }
  const o=await api('pedidos/'+orderId);
- const serial=String(o.serial).padStart(4,'0');
+ const serial=o.source_ref||String(o.serial).padStart(4,'0');
  
  const overview=heading('Pedido '+serial+' · '+(o.client_data?.name||o.name),button('Voltar',()=>{orderId=null;load()}),
-    ...(me.finance?[button('Pedido extra',()=>pricingForm('extra','pedidos/'+o.id+'/extra'),true),a('Impressão interna','/documentos/interno/'+o.id),a('Via do cliente','/documentos/cliente/'+o.id)]:[]));
+    ...(me.finance&&!o.copied?[button('Pedido extra',()=>pricingForm('extra','pedidos/'+o.id+'/extra'),true),a('Impressão interna','/documentos/interno/'+o.id),a('Via do cliente','/documentos/cliente/'+o.id)]:[]));
  const parts=o.parts.map(p=>{
    const st=el('span',{class:'badge'},p.stage);
    const node=section('OS '+serial+'-'+String(p.seq).padStart(2,'0'),row(st,para('Entrega: '+fmt(p.due),'muted')),
     p.artwork?a('Ver arte',p.artwork):para('Arte ainda não anexada.','muted'),
     table(['Peça','Tamanhos','Qtde.'],p.items.map(i=>[i.product,Object.entries(i.sizes).map(([k,v])=>k+': '+v).join(' · '),i.quantity])),
-    me.finance?para('Total '+brl(p.total)+' · Recebido '+brl(p.paid)+' · Falta '+brl(p.due_amount)):para('Pagamento: '+p.pct+'%'),
-    row(a('Imprimir produção','/documentos/producao/'+o.id+'?os='+p.id),!['Cancelada','Entregue'].includes(p.stage)?nextStage(o,p):null,
-         me.finance&&p.stage!=='Cancelada'?button('Receber',()=>paymentModal(o,p),true):null,
+    o.copied?para('Cópia de consulta: pagamentos reais não importados.','muted'):me.finance?para('Total '+brl(p.total)+' · Recebido '+brl(p.paid)+' · Falta '+brl(p.due_amount)):para('Pagamento: '+p.pct+'%'),
+    row(a('Imprimir produção','/documentos/producao/'+o.id+'?os='+p.id),!o.copied&&!['Cancelada','Entregue'].includes(p.stage)?nextStage(o,p):null,
+         me.finance&&!o.copied&&p.stage!=='Cancelada'?button('Receber',()=>paymentModal(o,p),true):null,
          me.finance&&p.paid>0?button('Devolução',()=>paymentModal(o,p,true)):null));
    if(p.stage==='Entregue'||p.stage==='Cancelada')node.classList.add('muted-panel');
    return node;
  });
- return [overview,me.finance?grid(metric('Total',brl(o.total)),metric('Recebido',brl(o.paid)),metric('A receber',brl(o.balance))):null,
+ return [overview,me.finance&&!o.copied?grid(metric('Total',brl(o.total)),metric('Recebido',brl(o.paid)),metric('A receber',brl(o.balance))):null,
    el('div',{class:'stack'},parts),
    me.finance&&o.pending_refunds?.length?section('Devoluções autorizadas, aguardando realização',table(['Valor','Forma','Motivo','Autorização','Ação'],o.pending_refunds.map(r=>[
      brl(r.amount),r.method,r.note,r.approver,button('Confirmar realização',()=>finishRefund(o,r),true)
    ]))):null,
-   me.finance?section('Histórico de pagamentos',table(['Nº','Movimentação','Forma','Valor','Destino','Atendente','Data'],o.entries.map(e=>[
+   me.finance&&!o.copied?section('Histórico de pagamentos',table(['Nº','Movimentação','Forma','Valor','Destino','Atendente','Data'],o.entries.map(e=>[
      e.id,types[e.kind]||e.kind,e.method,brl(e.amount)+(e.credit>0?' · crédito '+brl(e.credit):''),e.destination_label||'—',e.actor,fmt(e.created)
    ]))):null];
 }

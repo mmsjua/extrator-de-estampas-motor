@@ -1,3 +1,4 @@
+import json
 import os
 import re
 import tempfile
@@ -106,6 +107,25 @@ class FinancialFlows(unittest.TestCase):
         cs=get(self.master,'relatorios')['cashes']
         self.assertEqual([c['expected'] for c in cs],[10000,11000])
         self.assertEqual(self.cashier.get('/documentos/interno/'+str(o['id'])).status_code,200)
+
+    def test_sanitized_snapshot_keeps_reference_and_cannot_move_cash(self):
+        fixture=[['000099','03/12/2026','20/12/2026','Impressor',[
+            ['Camiseta',3,[['G',2],['P',1]]]
+        ]]]
+        with patch.dict(os.environ,{'DSTAK_TEST_READONLY_ORDERS':json.dumps(fixture)}):
+            copies=[x for x in get(self.master,'pedidos') if x.get('source_ref')]
+            self.assertEqual(len(copies),1)
+            self.assertEqual(copies[0]['source_ref'],'000099')
+            oid=copies[0]['id']
+            o=get(self.master,'pedidos/'+str(oid))
+            self.assertTrue(o['copied'])
+            self.assertEqual(o['parts'][0]['stage'],'Impressão')
+            self.assertEqual(o['parts'][0]['items'][0]['sizes'],{'G':2,'P':1})
+            self.assertFalse(o['entries'])
+            self.assertEqual(len(get(self.master,'pedidos')),1)
+            self.assertEqual(get(self.other,'pedidos'),[])
+            post(self.master,f'pedidos/{oid}/extra',{'items':self.items},409)
+            self.assertIn('Cópia de consulta'.encode(),self.master.get(f"/documentos/producao/{oid}?os={o['parts'][0]['id']}").data)
 
     def test_cash_handoff_manager_and_variance(self):
         post(self.cashier,'caixas',{'action':'open','amount':'50'})

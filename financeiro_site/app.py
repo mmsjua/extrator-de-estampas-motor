@@ -141,4 +141,4 @@ def health():
     db=db_open()
     try: db.execute('SELECT 1').fetchone()
     finally: db.close()
-    return {'status':'ok','ambiente':'financeiro-dstak-teste','version':'2.1.0','operacional':False,'persistencia':'disco-configurado' if os.environ.get('CASH_DB') else 'temporaria'}
+    return {'status':'ok','ambiente':'financeiro-dstak-teste','version':'2.2.0','operacional':False,'persistencia':'disco-configurado' if os.environ.get('CASH_DB') else 'temporaria'}
