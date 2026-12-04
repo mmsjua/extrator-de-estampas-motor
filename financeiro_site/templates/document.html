@@ -1,0 +1,43 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DSTAK · Documento</title><link rel="stylesheet" href="/static/print.css"><script src="/static/print.js" defer></script></head><body>
+<div class="toolbar"><button type="button" id="print">Imprimir ou salvar em PDF</button><span>Na prévia, selecione A4.</span></div>
+<main><header><div><strong>DSTAK<span>.</span></strong><p>{{ stores[store] }}</p></div><div><b>AMBIENTE DE TESTES</b></div></header>
+{% macro lines(items,prices=false) %}
+<table><thead><tr><th>Peça</th><th>Tamanhos</th><th>Quantidade</th>{% if prices %}<th>Unitário</th><th>Total do item</th>{% endif %}</tr></thead><tbody>
+{% for i in items %}<tr><td>{{i.product}}{% if i.collar %}<br>Gola: {{i.collar}}{% endif %}{% if i.notes %}<br>{{i.notes}}{% endif %}</td><td>{% for size,count in i.sizes.items() %}{{size}}: {{count}}{% if not loop.last %} · {% endif %}{% endfor %}</td><td>{{i.quantity}}</td>{% if prices %}<td>{{i.unit|brl}}</td><td>{{i.total|brl}}{% if i.discount %}<br><small>{{i.discount}}% de desconto</small>{% endif %}</td>{% endif %}</tr>{% endfor %}
+</tbody></table>
+{% endmacro %}
+{% if kind=='orcamento' %}
+<h1>Orçamento nº {{q.id}}</h1><p><b>Cliente:</b> {{q.client_data.name}} · {{q.client_data.contact}}</p><p><b>Emissão:</b> {{q.created|when}} · <b>Válido até:</b> {{q.expires|when}}</p>
+{{lines(q['items'],true)}}<p>{{q.notes}}</p><dl><dt>Valor original</dt><dd>{{q.gross|brl}}</dd><dt>Descontos</dt><dd>{{(q.gross-q.total)|brl}}</dd><dt>Total</dt><dd>{{q.total|brl}}</dd></dl>
+{% elif kind=='producao' %}
+<h1>OS {{'%04d'|format(o.serial)}}-{{'%02d'|format(p.seq)}} · Produção</h1>
+<p><b>Cliente:</b> {{o.client_data.name}} · <b>Entrega:</b> {{p.due|when}}</p><p><b>Etapa:</b> {{p.stage}} · <b>Pagamento:</b> {{p.pct}}%</p>
+{% if p.artwork.startswith('/artes/') %}<img class="art" src="{{p.artwork}}" alt="Arte desta ordem de serviço">{% elif p.artwork %}<p><a href="{{p.artwork}}" rel="noreferrer">Abrir arte</a></p>{% endif %}
+{{lines(p['items'])}}
+{% elif kind in ('interno','cliente') %}
+<h1>Pedido {{'%04d'|format(o.serial)}} · {{'Via interna' if kind=='interno' else 'Via do cliente'}}</h1>
+<p><b>Cliente:</b> {{o.client_data.name}} · {{o.client_data.contact}}</p>
+{% for p in o['parts'] %}<section><h2>OS {{'%04d'|format(o.serial)}}-{{'%02d'|format(p.seq)}}</h2>
+<p>Entrega: {{p.due|when}} · {{p.stage}}</p>{{lines(p['items'],true)}}
+<p><b>Total:</b> {{p.total|brl}} · <b>Descontos:</b> {{(p.gross-p.total)|brl}} · <b>Recebido:</b> {{p.paid|brl}} · <b>Saldo:</b> {{p.due_amount|brl}}</p>
+</section>{% endfor %}
+<dl><dt>Total do pedido</dt><dd>{{o.total|brl}}</dd><dt>Recebido</dt><dd>{{o.paid|brl}}</dd><dt>A receber</dt><dd>{{o.balance|brl}}</dd></dl>
+{% if o.notes %}<p><b>Observações:</b> {{o.notes}}</p>{% endif %}
+{% if o.entries %}<h2>Histórico</h2><table><thead><tr><th>Data</th><th>Movimentação</th><th>Forma</th><th>Valor</th>{% if kind=='interno' %}<th>Destino / usuário</th>{% endif %}</tr></thead><tbody>
+{% for e in o.entries %}<tr><td>{{e.created|when}}</td><td>{{'Estorno' if e.kind=='refund' else 'Recebimento'}}</td><td>{{e.method}}</td><td>{{e.amount|brl}}{% if e.credit > 0 %}<br><small>Crédito gerado: {{e.credit|brl}}</small>{% endif %}</td>{% if kind=='interno' %}<td>{{e.destination_label or '—'}} · {{e.actor}}</td>{% endif %}</tr>{% endfor %}</tbody></table>{% endif %}
+{% else %}
+<h1>{{'Conferência do turno' if kind=='caixa' else 'Relatório de caixa'}}</h1>
+{% if not cs %}<p>Nenhum turno encontrado.</p>{% endif %}
+{% if kind=='dia' and cs %}<p><b>Turnos:</b> {{cs|length}} · <b>Operadores distintos:</b> {{cs|map(attribute='operator')|unique|list|length}}</p>
+{% for m in ['Dinheiro','PIX','Crédito','Débito'] %}{% set total=namespace(n=0) %}{% for c in cs %}{% set total.n=total.n+c.totals[m] %}{% endfor %}<span class="chip">{{m}}: {{total.n|brl}}</span> {% endfor %}{% endif %}
+{% for c in cs %}<section><h2>Caixa nº {{c.id}} · {{c.operator}}</h2>
+<p><b>Abriu:</b> {{c.started|when}} · <b>Fechou:</b> {{c.ended|when}}{% if c.closed_by %} ({{c.closed_by}}){% endif %}</p>
+<p><b>Troco:</b> {{c.initial|brl}} · <b>Esperado:</b> {{c.expected|brl}} · <b>Contado:</b> {{c.counted|brl}} · <b>Diferença:</b> {{c.difference|brl}}</p>
+{% for m,n in c.totals.items() %}<span class="chip">{{m}}: {{n|brl}}</span> {% endfor %}
+{% if c.handover and c.handover.previous_operator %}<p><b>Passagem:</b> {{c.handover.previous_operator}} · Referência: {{c.handover.reference|brl}} · Diferença na abertura: {{c.handover.gap|brl}} · {{ 'Havia outro caixa aberto' if c.handover.still_open else 'Turno anterior fechado' }} · {{ 'Reconhecida' if c.handover.acknowledged else 'Não reconhecida' }}. {{c.handover.reason}}</p>{% endif %}
+{% if c.observation %}<p><b>Observação informada:</b> {{c.observation}}</p>{% endif %}
+{% if c.analysis %}<p><b>Análise gerencial (hipótese):</b> {{c.analysis}}</p>{% endif %}
+<table><thead><tr><th>Data</th><th>Movimento</th><th>Forma</th><th>Valor</th><th>Operador / motivo</th></tr></thead><tbody>
+{% for m in c.movements %}<tr><td>{{m.created|when}}</td><td>{{{'receive':'Recebimento','withdraw':'Sangria','supply':'Suprimento','refund':'Estorno'}.get(m.kind,m.kind)}}</td><td>{{m.method}}</td><td>{{m.amount|brl}}</td><td>{{m.actor}}{% if m.approver %} (autorizado por {{m.approver}}){% endif %} · {{m.note}}</td></tr>
+{% else %}<tr><td colspan="5">Sem movimentos no recorte.</td></tr>{% endfor %}</tbody></table></section>{% endfor %}
+{% endif %}</main></body></html>
