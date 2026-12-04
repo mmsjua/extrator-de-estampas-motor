@@ -885,7 +885,7 @@ BABYLOOK_SIZES=tuple(f'{size} Babylook' for size in ('P','M','G','GG','XG','XGG'
 SHIRT_SIZE_OPTIONS=(*SIZE_OPTIONS[:-1],'XG','XGG',*BABYLOOK_SIZES)
 
 def size_field(kind):
- return 'shirt_size' if kind in ('Camisa','Blusa') else 'size'
+ return 'shirt_size' if kind in ('Camisa','Blusa','Jaleco') else 'size'
 
 ORDER_FORM_FIELDS={
  'kind':('Tipos de peça',PIECE_KINDS,40),
