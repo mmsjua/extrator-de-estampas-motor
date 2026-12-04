@@ -628,14 +628,15 @@ function addPiece(piece = {}) {
     fields.dimensions.disabled = !isPanel;
     fields.dimensions.closest('label').hidden = !isPanel;
     fields.dimensions.closest('label').style.display = isPanel ? 'block' : 'none';
-    const sizes = fields.kind.value === 'Camisa' ? {{shirt_sizes|tojson}} : {{other_sizes|tojson}};
+    const kind = fields.kind.value;
+    const sizes = kind === 'Camisa' || kind === 'Blusa' ? {{shirt_sizes|tojson}} : kind === 'Calça' ? {{pants_sizes|tojson}} : kind === 'Short' || kind === 'Bermuda' ? {{short_sizes|tojson}} : {{other_sizes|tojson}};
     for (const input of row.querySelectorAll('[data-size]')) {
       input.disabled = !sizes.includes(input.dataset.size);
       input.closest('label').hidden = input.disabled;
     }
     babylookSection.hidden = !babylookSection.querySelector('[data-size]:enabled');
     for (const label of row.querySelectorAll('[data-shirt]')) {
-      label.hidden = ['Short', 'Painel', 'Calça'].includes(fields.kind.value) && !piece.collar && !piece.sleeve;
+      label.hidden = ['Short', 'Bermuda', 'Painel', 'Calça'].includes(fields.kind.value) && !piece.collar && !piece.sleeve;
       label.querySelector('select').disabled = label.hidden;
     }
   };
@@ -853,20 +854,22 @@ PRODUCTS=('Sublimação','Bordado','Serigrafia')
 PADRE_COLLARS=('Padre','Padre com zíper')
 COLLARS=('Careca','Polo','V',*PADRE_COLLARS)
 SLEEVES=('Curta','Longa')
-SIZE_OPTIONS=('2','4','6','8','10','12','14','16','P','M','G','GG','EX')
+SIZE_OPTIONS=('2','4','6','8','10','12','14','16','P','M','G','GG','XG','XGG','EX')
+PANTS_SIZES=tuple(str(size) for size in range(34,61,2))
+SHORT_SIZES=(*SIZE_OPTIONS,*PANTS_SIZES)
 
 BABYLOOK_SIZES=tuple(f'{size} Babylook' for size in ('P','M','G','GG','XG','XGG'))
 SHIRT_SIZE_OPTIONS=(*SIZE_OPTIONS[:-1],'XG','XGG',*BABYLOOK_SIZES)
 
 def size_field(kind):
- return 'shirt_size' if kind=='Camisa' else 'size'
+ return 'shirt_size' if kind in ('Camisa','Blusa') else 'size'
 
 ORDER_FORM_FIELDS={
  'kind':('Tipos de peça',PIECE_KINDS,40),
  'product':('Tipos de confecção',PRODUCTS,40),
  'collar':('Golas',COLLARS,40),
  'sleeve':('Mangas',SLEEVES,30),
- 'size':('Tamanhos das outras peças',SIZE_OPTIONS,16),
+ 'size':('Tamanhos das outras peças',SHORT_SIZES,40),
  'shirt_size':('Tamanhos das camisas',SHIRT_SIZE_OPTIONS,16),
  'method':('Formas de pagamento',('Pix','Dinheiro','Cartão'),30),
  'fabric':('Tecidos',(),80),
@@ -1016,7 +1019,8 @@ def order_form(title,o=None):
  d=draft_owned(key,o.id if o else None)
  if d and d.saved_order_id:return redirect('/os/'+str(d.saved_order_id))
  return page(title,FORM,o=o,draft_id=key,draft_payload=d.payload if d else {},draft_scope=str(me().id)+':'+str(selected_store()),stages=MATERIAL_STAGES,current_stage=material_stage(o) if o else 'Design',pieces=pieces,kinds=options['kind'],products=options['product'],
-             collars=options['collar'],sleeves=options['sleeve'],size_options=tuple(dict.fromkeys((*options['shirt_size'],*options['size']))),
+             collars=options['collar'],sleeves=options['sleeve'],size_options=tuple(dict.fromkeys((*options['shirt_size'],*options['size'],*PANTS_SIZES))),
+             pants_sizes=PANTS_SIZES,short_sizes=SHORT_SIZES,
              shirt_sizes=options['shirt_size'],other_sizes=options['size'],babylook_sizes=(*BABYLOOK_SIZES,'Babylook'),
              methods=options['method'],fabrics=options['fabric'],art_models=order_art_models(o),existing_payments=existing_payments)
 
