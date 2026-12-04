@@ -638,7 +638,7 @@ function addPiece(piece = {}) {
     fields.dimensions.closest('label').hidden = !isPanel;
     fields.dimensions.closest('label').style.display = isPanel ? 'block' : 'none';
     const kind = fields.kind.value;
-    const sizes = ['Camisa','Blusa','Jaleco'].includes(kind) ? {{shirt_sizes|tojson}} : kind === 'Calça' ? {{pants_sizes|tojson}} : ['Short','Bermuda'].includes(kind) ? {{short_sizes|tojson}} : kind === 'Painel' ? [] : {{other_sizes|tojson}};
+    const sizes = ({{piece_sizes|tojson}})[kind] || [];
     const numberSizes = {{pants_sizes|tojson}};
     const childSizes = ['2','4','6','8','10','12','14','16'];
     const letterSizes = ['P','M','G','GG','XG','XGG','EX'];
@@ -907,6 +907,15 @@ ORDER_FORM_FIELDS={
  'fabric':('Tecidos',(),80),
 }
 
+def piece_size_options(options=None):
+ saved={record.field:record.options for record in OrderFormOptions.query.filter(OrderFormOptions.field.like('piece_size_%')).all()}
+ defaults={
+  'Camisa':SHIRT_SIZE_OPTIONS,'Blusa':SHIRT_SIZE_OPTIONS,'Jaleco':SHIRT_SIZE_OPTIONS,
+  'Short':SHORT_SIZES,'Bermuda':SHORT_SIZES,'Calça':PANTS_SIZES,'Painel':()
+ }
+ kinds=(options or {}).get('kind',PIECE_KINDS)
+ return {kind:list(saved.get('piece_size_'+kind,defaults.get(kind,SIZE_OPTIONS))) for kind in kinds}
+
 def order_form_options(previous=(),method=None):
  saved={record.field:record.options for record in OrderFormOptions.query.all()}
  if 'collar_v2' in saved:saved['collar']=saved['collar_v2']
@@ -952,7 +961,7 @@ def submitted_pieces(raw,options):
  for piece in pieces:
   if not isinstance(piece,dict) or piece.get('kind') not in options['kind']:abort(400)
   quantities=piece.get('quantities')
-  if not isinstance(quantities,dict) or any(size not in options[size_field(piece['kind'])] or type(qty) is not int or not 1<=qty<=999999 for size,qty in quantities.items()):abort(400)
+  if not isinstance(quantities,dict) or any(size not in piece_size_options(options).get(piece['kind'],[]) or type(qty) is not int or not 1<=qty<=999999 for size,qty in quantities.items()):abort(400)
   clean={'kind':piece['kind'],'quantities':quantities}
   for field in ('product','collar','sleeve'):
    value=piece.get(field,'')
@@ -1051,7 +1060,8 @@ def order_form(title,o=None):
  d=draft_owned(key,o.id if o else None)
  if d and d.saved_order_id:return redirect('/os/'+str(d.saved_order_id))
  return page(title,FORM,o=o,draft_id=key,draft_payload=d.payload if d else {},draft_scope=str(me().id)+':'+str(selected_store()),stages=MATERIAL_STAGES,current_stage=material_stage(o) if o else 'Design',pieces=pieces,kinds=options['kind'],products=options['product'],
-             collars=options['collar'],sleeves=options['sleeve'],size_options=tuple(dict.fromkeys((*options['shirt_size'],*options['size'],*PANTS_SIZES))),
+             collars=options['collar'],sleeves=options['sleeve'],size_options=tuple(dict.fromkeys((*options['shirt_size'],*options['size'],*PANTS_SIZES,*(size for sizes in piece_size_options(options).values() for size in sizes)))),
+             piece_sizes=piece_size_options(options),
              pants_sizes=PANTS_SIZES,short_sizes=SHORT_SIZES,
              shirt_sizes=options['shirt_size'],other_sizes=options['size'],babylook_sizes=(*BABYLOOK_SIZES,'Babylook'),
              methods=options['method'],fabrics=options['fabric'],art_models=order_art_models(o),existing_payments=existing_payments)
@@ -1459,9 +1469,15 @@ def manage_order_form():
  options=order_form_options()
  if request.method=='POST':
   field=request.form.get('field')
-  if field not in ORDER_FORM_FIELDS:abort(400)
-  label,_,max_length=ORDER_FORM_FIELDS[field]
-  values=options[field]
+  kind=request.form.get('piece_kind','')
+  is_piece_size=field=='piece_size' and kind in options['kind']
+  if not is_piece_size and field not in ORDER_FORM_FIELDS:abort(400)
+  if is_piece_size:
+   label,max_length='Tamanhos de '+kind,24
+   values=piece_size_options(options)[kind]
+  else:
+   label,_,max_length=ORDER_FORM_FIELDS[field]
+   values=options[field]
   name=request.form.get('value','').strip()
   action=request.form.get('action')
   if action=='add' and name and len(name)<=max_length and all(name.casefold()!=v.casefold() for v in values):
@@ -1471,7 +1487,7 @@ def manage_order_form():
   else:
    flash('Confira o nome da opção. O formulário precisa ter pelo menos um tipo de peça.','error')
    return redirect('/admin/formulario#'+field,code=303)
-  db.session.merge(OrderFormOptions(field='collar_v2' if field=='collar' else field,options=values))
+  db.session.merge(OrderFormOptions(field='piece_size_'+kind if is_piece_size else ('collar_v2' if field=='collar' else field),options=values))
   db.session.commit()
   flash(f'{label}: opções atualizadas.','success')
   return redirect('/admin/formulario#'+field,code=303)
@@ -1493,6 +1509,16 @@ def manage_order_form():
 <article><h3>Calça</h3><p><b>Somente numeração:</b> 34, 36, 38, 40, 42, 44, 46, 48, 50, 52, 54, 56, 58, 60</p></article>
 <article><h3>Painel</h3><p>Usa medidas em centímetros, sem tamanhos de roupa.</p></article>
 </div>
+<h2>Editar tamanhos por tipo de peça</h2>
+<p>Selecione a peça para cadastrar ou retirar tamanhos apenas dela. As outras peças não serão alteradas.</p>
+<div class="form-options-grid">
+{% for kind,sizes in piece_sizes.items() %}
+<section id="piece-size-{{loop.index}}"><h3>{{kind}}</h3>
+<form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="field" value="piece_size"><input type="hidden" name="piece_kind" value="{{kind}}">
+<label>Novo tamanho para {{kind}}<input name="value" maxlength="24" required placeholder="Ex.: 62 ou XGG"></label><button name="action" value="add">Adicionar tamanho</button></form>
+{% if sizes %}<form method="post" onsubmit="return confirm('Retirar tamanho apenas de {{kind}}?')"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="field" value="piece_size"><input type="hidden" name="piece_kind" value="{{kind}}">
+<label>Tamanho cadastrado<select name="value">{% for size in sizes %}<option>{{size}}</option>{% endfor %}</select></label><button name="action" value="remove">Retirar tamanho</button></form>{% endif %}
+</section>{% endfor %}</div>
 <h2>Cadastro de opções do pedido</h2>
 <div class="form-options-grid">{% for field,(label,default,max_length) in fields.items() %}
  <section id="{{field}}"><h3>{{label}}</h3>
@@ -1504,7 +1530,7 @@ def manage_order_form():
  <input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="field" value="{{field}}">
  <label>Opção cadastrada<select name="value">{% for option in options[field] %}<option>{{option}}</option>{% endfor %}</select></label>
  <button name="action" value="remove">Retirar opção</button></form>{% endif %}
- </section>{% endfor %}</div>''',fields=ORDER_FORM_FIELDS,options=options,messages=get_flashed_messages(with_categories=True))
+ </section>{% endfor %}</div>''',fields=ORDER_FORM_FIELDS,options=options,piece_sizes=piece_size_options(options),messages=get_flashed_messages(with_categories=True))
 
 @app.route('/admin',methods=['GET','POST'])
 def admin():
