@@ -1477,7 +1477,24 @@ def manage_order_form():
   return redirect('/admin/formulario#'+field,code=303)
  return page('Opções do formulário de pedidos','''{% for category,message in messages %}<p role="{{'alert' if category=='error' else 'status'}}">{{message}}</p>{% endfor %}
  <p>As alterações valem para novos pedidos. Os pedidos já salvos mantêm seus dados. O campo de tecido também aceita digitação livre.</p>
- <div class="grid">{% for field,(label,default,max_length) in fields.items() %}
+ <style>
+.category-guide{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:22px 0}
+.category-guide article{padding:16px;border:1px solid #506a49;border-radius:12px;background:rgba(143,213,73,.06)}
+.category-guide h3{margin:0 0 10px;color:#b6f46a}
+.category-guide p{margin:6px 0;font-size:14px}
+.form-options-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}
+.form-options-grid section{padding:14px;border:1px solid #506a49;border-radius:10px;min-width:0}
+</style>
+<h2>Peças e tamanhos por categoria</h2>
+<p>Cada peça mostra somente os tamanhos aplicáveis ao abrir uma OS. Letras e números aparecem em grupos separados.</p>
+<div class="category-guide">
+<article><h3>Camisa / Blusa / Jaleco</h3><p><b>Infantil:</b> 2, 4, 6, 8, 10, 12, 14, 16</p><p><b>Adulto:</b> P, M, G, GG, XG, XGG</p><p><b>Babylook:</b> P a XGG (separado)</p></article>
+<article><h3>Short / Bermuda</h3><p><b>Letras:</b> P, M, G, GG, XG, XGG, EX</p><p><b>Numeração:</b> 34 a 60, pares</p></article>
+<article><h3>Calça</h3><p><b>Somente numeração:</b> 34, 36, 38, 40, 42, 44, 46, 48, 50, 52, 54, 56, 58, 60</p></article>
+<article><h3>Painel</h3><p>Usa medidas em centímetros, sem tamanhos de roupa.</p></article>
+</div>
+<h2>Cadastro de opções do pedido</h2>
+<div class="form-options-grid">{% for field,(label,default,max_length) in fields.items() %}
  <section id="{{field}}"><h3>{{label}}</h3>
  <form method="post">
  <input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="field" value="{{field}}">
