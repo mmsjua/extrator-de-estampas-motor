@@ -848,7 +848,7 @@ for (const group of document.querySelectorAll('[data-payments]')) {
  window.addEventListener('pagehide',()=>{if(!submitting&&dirty){const {payload}=collect();try{localStorage.setItem(storageKey,JSON.stringify(payload));}catch{}backup(payload);}});
 })();
 </script>'''
-PIECE_KINDS=('Camisa','Short','Painel','Jaleco','Calça')
+PIECE_KINDS=('Camisa','Short','Bermuda','Painel','Jaleco','Calça','Blusa')
 PRODUCTS=('Sublimação','Bordado','Serigrafia')
 PADRE_COLLARS=('Padre','Padre com zíper')
 COLLARS=('Careca','Polo','V',*PADRE_COLLARS)
