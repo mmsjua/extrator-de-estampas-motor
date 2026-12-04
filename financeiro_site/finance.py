@@ -66,6 +66,11 @@ def link(v):
 class Problem(Exception):
     def __init__(self, message, status=400, **data): self.message,self.status,self.data=message,status,data
 
+class PinProblem(Problem):
+    def __init__(self,key):
+        super().__init__('Código individual inválido ou sem permissão.',403)
+        self.key=key
+
 def db_open():
     from app import cashdb
     db=cashdb()
@@ -102,8 +107,7 @@ def approve(db,s,d):
     throttle(db,key,limit=6)
     u=account(db,name)
     if not u or not pin or not u['pin'] or s not in u['stores'] or not permitted(u,'autorizar') or not check_password_hash(u['pin'],pin):
-        failure(db,key,limit=6)
-        raise Problem('Código individual inválido ou sem permissão.',403)
+        raise PinProblem(key)
     db.execute('DELETE FROM f_limits WHERE key=?',(key,))
     return name
 
@@ -656,6 +660,9 @@ def api(endpoint):
         return jsonify(result)
     except Problem as e:
         db.rollback()
+        if isinstance(e,PinProblem):
+            db.execute('BEGIN IMMEDIATE')
+            failure(db,e.key,limit=6)
         return jsonify(error=e.message,**e.data),e.status
     except sqlite3.OperationalError as e:
         db.rollback()

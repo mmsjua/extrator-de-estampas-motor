@@ -124,6 +124,14 @@ class FinancialFlows(unittest.TestCase):
         self.assertNotIn('analysis',get(self.cashier,'relatorios')['cashes'][0])
         self.assertEqual(self.master.get('/documentos/dia/0').status_code,200)
 
+    def test_incorrect_pin_does_not_create_any_part_or_empty_order(self):
+        wrong={'approver':'teste','pin':'wrong-pin-key'}
+        post(self.cashier,'pedidos',{'client':self.client,'items':self.items,'discount':20,**wrong},403)
+        self.assertEqual(get(self.cashier,'pedidos'),[])
+        db=db_open()
+        self.assertEqual(db.execute("SELECT attempts FROM f_limits WHERE key='pin:1:caixa1'").fetchone()[0],1)
+        db.close()
+
     def test_expired_quote_reprice_and_transfer(self):
         r=post(self.cashier,'orcamentos',{'client':self.client,'items':self.items})
         db=db_open()
