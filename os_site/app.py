@@ -1486,11 +1486,11 @@ def manage_order_form():
    values.remove(name)
   else:
    flash('Confira o nome da opção. O formulário precisa ter pelo menos um tipo de peça.','error')
-   return redirect('/admin/formulario#'+field,code=303)
+   return redirect('/admin/formulario?piece='+__import__('urllib.parse',fromlist=['quote']).quote(kind)+'#piece-size-editor' if is_piece_size else '/admin/formulario#'+field,code=303)
   db.session.merge(OrderFormOptions(field='piece_size_'+kind if is_piece_size else ('collar_v2' if field=='collar' else field),options=values))
   db.session.commit()
   flash(f'{label}: opções atualizadas.','success')
-  return redirect('/admin/formulario#'+field,code=303)
+  return redirect('/admin/formulario?piece='+__import__('urllib.parse',fromlist=['quote']).quote(kind)+'#piece-size-editor' if is_piece_size else '/admin/formulario#'+field,code=303)
  return page('Opções do formulário de pedidos','''{% for category,message in messages %}<p role="{{'alert' if category=='error' else 'status'}}">{{message}}</p>{% endfor %}
  <p>As alterações valem para novos pedidos. Os pedidos já salvos mantêm seus dados. O campo de tecido também aceita digitação livre.</p>
  <style>
@@ -1509,19 +1509,30 @@ def manage_order_form():
 <article><h3>Calça</h3><p><b>Somente numeração:</b> 34, 36, 38, 40, 42, 44, 46, 48, 50, 52, 54, 56, 58, 60</p></article>
 <article><h3>Painel</h3><p>Usa medidas em centímetros, sem tamanhos de roupa.</p></article>
 </div>
-<h2>Editar tamanhos por tipo de peça</h2>
-<p>Selecione a peça para cadastrar ou retirar tamanhos apenas dela. As outras peças não serão alteradas.</p>
-<div class="form-options-grid">
+<h2>Tamanhos por tipo de peça</h2>
+<p>Escolha uma peça já cadastrada. Abaixo aparecem somente os tamanhos dela, para adicionar ou retirar sem alterar as outras peças.</p>
+<label for="size-piece-picker"><b>Selecione o tipo de peça</b>
+<select id="size-piece-picker">{% for kind in options['kind'] %}<option value="{{loop.index0}}">{{kind}}</option>{% endfor %}</select></label>
+<div id="piece-size-editor">
 {% for kind,sizes in piece_sizes.items() %}
-<section id="piece-size-{{loop.index}}"><h3>{{kind}}</h3>
+<section data-piece-size-editor="{{loop.index0}}" {% if not loop.first %}hidden{% endif %} style="border:1px solid #506a49;border-radius:12px;padding:16px;margin:12px 0">
+<h3>Tamanhos de {{kind}}</h3>
+<p><b>Cadastrados:</b> {% if sizes %}{{sizes|join(', ')}}{% else %}Nenhum tamanho cadastrado{% endif %}</p>
+<div class="form-options-grid">
 <form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="field" value="piece_size"><input type="hidden" name="piece_kind" value="{{kind}}">
-<label>Novo tamanho para {{kind}}<input name="value" maxlength="24" required placeholder="Ex.: 62 ou XGG"></label><button name="action" value="add">Adicionar tamanho</button></form>
-{% if sizes %}<form method="post" onsubmit="return confirm('Retirar tamanho apenas de {{kind}}?')"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="field" value="piece_size"><input type="hidden" name="piece_kind" value="{{kind}}">
-<label>Tamanho cadastrado<select name="value">{% for size in sizes %}<option>{{size}}</option>{% endfor %}</select></label><button name="action" value="remove">Retirar tamanho</button></form>{% endif %}
-</section>{% endfor %}</div>
+<label>Adicionar tamanho<input name="value" maxlength="24" required placeholder="Ex.: 62 ou XGG"></label><button name="action" value="add">Adicionar</button></form>
+{% if sizes %}<form method="post" onsubmit="return confirm('Retirar este tamanho somente de {{kind}}?')"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="field" value="piece_size"><input type="hidden" name="piece_kind" value="{{kind}}">
+<label>Escolha o tamanho para retirar<select name="value">{% for size in sizes %}<option>{{size}}</option>{% endfor %}</select></label><button name="action" value="remove">Retirar tamanho</button></form>{% endif %}
+</div></section>{% endfor %}
+</div>
+<script>
+(()=>{const picker=document.getElementById('size-piece-picker');const sections=[...document.querySelectorAll('[data-piece-size-editor]')];const chosen=new URLSearchParams(location.search).get('piece');if(chosen){const found=[...picker.options].find(o=>o.textContent===chosen);if(found)picker.value=found.value;}
+function show(){sections.forEach((section,i)=>{section.hidden=String(i)!==picker.value;});}
+picker.addEventListener('change',show);show();})();
+</script>
 <h2>Cadastro de opções do pedido</h2>
 <div class="form-options-grid">{% for field,(label,default,max_length) in fields.items() %}
- <section id="{{field}}"><h3>{{label}}</h3>
+ <section id="{{field}}" {% if field in ('size','shirt_size') %}hidden{% endif %}><h3>{{label}}</h3>
  <form method="post">
  <input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="field" value="{{field}}">
  <label>Nova opção<input name="value" required maxlength="{{max_length}}"></label>
