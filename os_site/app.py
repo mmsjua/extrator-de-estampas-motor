@@ -1197,6 +1197,8 @@ def detail(id):
 .os-size-label{display:inline-grid;place-items:center;min-width:1.85em;height:1.85em;padding:0 3px;background:var(--accent);border:1px solid #598520;color:#000;font-weight:bold}
 .os-share-dialog{width:min(430px,calc(100% - 24px));box-sizing:border-box;padding:20px;border:1px solid #66875a;border-radius:10px;background:#19251b;color:#f1f7ef}
 .os-share-dialog::backdrop{background:#0009}
+.os-print-values{display:none}
+@media print{.os-with-values .os-print-values{display:block;break-inside:avoid}.os-sheet.os-with-values.os-print-expand{min-height:0}.os-with-values .os-gallery.os-single{grid-template-rows:minmax(55mm,1fr)}.os-with-values .os-single img{height:55mm}.os-with-values.os-print-expand .os-single img{height:100%}}
 .os-piece-total{font-size:15px;float:right;margin-left:8px}
 .os-quantity-summary{margin-top:8px;padding:9px 12px;border:1px solid var(--line);border-left:4px solid var(--accent);background:var(--soft);break-inside:avoid}
 .os-quantity-summary dl{display:flex;gap:8px 20px;flex-wrap:wrap;margin:6px 0 0}
@@ -1264,120 +1266,17 @@ def detail(id):
 </div>
 <div class="os-section os-notes-section"><div class="os-bar">OBSERVAÇÕES</div><div class="os-notes">{{o.notes}}</div></div>
 <div class="os-section"><div class="os-bar">APROVAÇÃO E PAGAMENTO</div><div class="os-fields"><div class="os-field"><b>Aprovação da arte:</b> ( ) Sim ( ) Não</div><div class="os-field"><b>Pagamento:</b> {{pct(o)}}% recebido</div></div></div>
+<div class="os-section os-print-values"><div class="os-bar">VALORES DO PEDIDO</div><div class="os-fields"><div class="os-field"><b>Total:</b> R$ {{'%.2f'|format(o.total)|replace('.',',')}}</div><div class="os-field"><b>Valor recebido:</b> R$ {{'%.2f'|format(paid(o))|replace('.',',')}}</div><div class="os-field wide"><b>Restante:</b> R$ {{'%.2f'|format(o.total-paid(o))|replace('.',',')}}</div>{% if payment_methods %}<div class="os-field wide"><b>Formas de pagamento:</b> {% for method,amount in payment_methods.items() %}{{method}}: R$ {{'%.2f'|format(amount)|replace('.',',')}}{% if not loop.last %} · {% endif %}{% endfor %}</div>{% endif %}</div></div>
 </div>
 
-<div class="no-print" style="margin-top:20px"><button onclick="window.print()">Imprimir / PDF</button> <button type="button" id="os-send-open">Enviar WhatsApp</button>
-<dialog id="os-send-dialog" class="os-share-dialog">
-<form id="os-send-form">
-<h3>Enviar ordem de serviço</h3>
-<label>Destinatário<select name="audience">
-<option value="cliente" {% if not whatsapp_url %}disabled{% endif %}>Cliente · com valores</option>
-<option value="producao">Produção · sem valores</option>
-</select></label>
-{% if not whatsapp_url %}<p>O envio para cliente precisa de um WhatsApp cadastrado no pedido.</p>{% endif %}
-<label>Formato<select name="format"><option value="jpeg">JPEG</option><option value="pdf">PDF</option></select></label>
-<p id="os-send-status" role="status"></p>
-<button type="submit" disabled>Compartilhar arquivo</button>
-<button type="button" onclick="this.closest('dialog').close()">Cancelar</button>
-<a id="os-send-download" hidden>Baixar arquivo</a>
-</form>
-</dialog>
+<div class="no-print" style="margin-top:20px"><button type="button" onclick="printOS(false)">Imprimir sem valores / PDF</button> <button type="button" onclick="printOS(true)">Imprimir com valores</button>
 <script>
-const shareDialog = document.getElementById('os-send-dialog');
-const shareForm = document.getElementById('os-send-form');
-const shareButton = shareForm.querySelector('button[type="submit"]');
-const shareStatus = document.getElementById('os-send-status');
-const shareDownload = document.getElementById('os-send-download');
-const customerChat = {{whatsapp_url|tojson}};
-let preparedShare;
-let pendingShare;
-
-async function prepareShare() {
- if (pendingShare) pendingShare.abort();
- const controller = new AbortController();
- pendingShare = controller;
- preparedShare = null;
- shareButton.disabled = true;
- shareDownload.hidden = true;
- shareStatus.textContent = 'Preparando o arquivo da OS…';
- const {audience, format} = Object.fromEntries(new FormData(shareForm));
- const path = '/os/{{o.id}}/arquivo/' + audience + '/' + format;
- const name = 'OS-{{"%06d"|format(o.id)}}-' + audience + '.' + format;
- shareDownload.href = path;
- shareDownload.download = name;
- try {
-  const response = await fetch(path, {signal: controller.signal});
-  if (!response.ok || !['application/pdf', 'image/jpeg'].includes(response.headers.get('content-type'))) {
-   throw new Error('Arquivo indisponível');
-  }
-  const blob = await response.blob();
-  const file = new File([blob], name, {type: blob.type});
-  const shareData = {files: [file]};
-  let mode = 'download';
-  let clipboardImage;
-  if (navigator.share && navigator.canShare?.(shareData)) {
-   mode = 'share';
-  } else if (format === 'jpeg' && navigator.clipboard?.write && window.ClipboardItem) {
-   try {
-    const bitmap = await createImageBitmap(blob);
-    try {
-     const canvas = document.createElement('canvas');
-     canvas.width = bitmap.width;
-     canvas.height = bitmap.height;
-     canvas.getContext('2d').drawImage(bitmap, 0, 0);
-     clipboardImage = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
-    } finally {
-     bitmap.close();
-    }
-    if (clipboardImage) mode = 'clipboard';
-   } catch {
-    // The downloadable original remains available.
-   }
-  }
-  if (controller.signal.aborted) return;
-  preparedShare = {shareData, mode, clipboardImage, chat: audience === 'cliente' ? customerChat : 'https://web.whatsapp.com/'};
-  shareButton.disabled = false;
-  shareDownload.hidden = false;
-  shareButton.textContent = mode === 'share' ? 'Compartilhar arquivo' : mode === 'clipboard' ? 'Copiar imagem e abrir WhatsApp' : 'Abrir WhatsApp Web';
-  shareStatus.textContent = mode === 'share' ? 'Escolha o WhatsApp no menu de compartilhamento.'
-   : mode === 'clipboard' ? 'Cole a imagem na conversa com Ctrl+V para revisar e enviar.'
-   : 'Para enviar este PDF no WhatsApp Web, baixe o arquivo e anexe na conversa.';
- } catch (error) {
-  if (error.name === 'AbortError' || controller.signal.aborted) return;
-  shareStatus.textContent = 'Não foi possível preparar a OS. Selecione o formato novamente ou tente baixar o arquivo.';
-  shareDownload.hidden = false;
- }
+function printOS(withValues){
+ const sheet=document.querySelector('.os-sheet');
+ sheet.classList.toggle('os-with-values',withValues);
+ window.print();
 }
-
-document.getElementById('os-send-open').addEventListener('click', () => {
- shareDialog.showModal();
- prepareShare();
-});
-shareForm.addEventListener('change', prepareShare);
-shareDialog.addEventListener('close', () => pendingShare?.abort());
-shareForm.addEventListener('submit', async event => {
- event.preventDefault();
- if (!preparedShare) return;
- const {shareData, mode, clipboardImage, chat} = preparedShare;
- try {
-  if (mode === 'share') {
-   await navigator.share(shareData);
-   shareDialog.close();
-   return;
-  }
-  if (mode === 'clipboard') {
-   const copied = navigator.clipboard.write([new ClipboardItem({'image/png': clipboardImage})]);
-   window.open(chat, '_blank', 'noopener,noreferrer');
-   await copied;
-   shareStatus.textContent = 'Imagem copiada. Na conversa do WhatsApp, pressione Ctrl+V e envie.';
-   return;
-  }
-  window.open(chat, '_blank', 'noopener,noreferrer');
- } catch (error) {
-  if (error.name === 'AbortError') return;
-  shareStatus.textContent = 'O navegador bloqueou o compartilhamento ou a cópia. Você pode baixar o arquivo abaixo.';
- }
-});
+window.addEventListener('afterprint',()=>document.querySelector('.os-sheet').classList.remove('os-with-values'));
 </script> {% if can("edit") %}<a href="/os/{{o.id}}/edit">Editar</a>{% endif %}
 {% if can_delete and can("delete") %}<form method="post" action="/os/{{o.id}}/excluir" style="display:inline-block;margin-left:10px" onsubmit="return window.confirm('Mover este pedido para a lixeira?')">
 <input type="hidden" name="csrf" value="{{csrf}}">
