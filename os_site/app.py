@@ -598,7 +598,7 @@ FORM='''<form id="order-form" method="post" enctype="multipart/form-data"><input
 <template data-payment-template><div class="grid" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:end;margin:12px 0;padding:12px;border:1px solid #c9d5c4;border-radius:10px">
 <label>Forma de pagamento<select name="pay_method"><option value="">Selecione</option>{% for method in methods %}<option>{{method}}</option>{% endfor %}</select></label>
 <label>Valor recebido<input name="pay_amount" type="number" min=".01" step=".01" placeholder="0,00"></label>
-<button type="button" data-remove-payment style="grid-column:1/-1;justify-self:start;width:auto;min-width:145px;max-width:100%;padding:10px 16px">Remover forma</button>
+<button type="button" data-remove-payment style="grid-column:1/-1;justify-self:start;display:inline-block!important;width:fit-content!important;min-width:0!important;max-width:100%!important;padding:10px 16px!important;margin:0!important">Remover forma</button>
 </div></template>
 <button type="button" data-add-payment style="display:inline-block;width:auto;max-width:100%;padding:10px 16px;margin:8px 0">+ Adicionar forma de pagamento</button>
 </fieldset><button>Salvar</button></form><script>
@@ -630,6 +630,28 @@ function addPiece(piece = {}) {
     fields.dimensions.closest('label').style.display = isPanel ? 'block' : 'none';
     const kind = fields.kind.value;
     const sizes = kind === 'Camisa' || kind === 'Blusa' ? {{shirt_sizes|tojson}} : kind === 'Calça' ? {{pants_sizes|tojson}} : kind === 'Short' || kind === 'Bermuda' ? {{short_sizes|tojson}} : {{other_sizes|tojson}};
+    const numberSizes = {{pants_sizes|tojson}};
+    const childSizes = ['2','4','6','8','10','12','14','16'];
+    const letterSizes = ['P','M','G','GG','XG','XGG','EX'];
+    const sizeGrid = row.querySelector('[data-size]').closest('div');
+    const orderedLabels = [...sizeGrid.querySelectorAll('label')];
+    const groups = [
+      {name:'Tamanhos infantis', items:childSizes},
+      {name:'Tamanhos por letras', items:letterSizes},
+      {name:'Numeração', items:numberSizes}
+    ];
+    sizeGrid.querySelectorAll('[data-size-heading]').forEach(el=>el.remove());
+    for (const group of groups) {
+      const active = orderedLabels.filter(label => group.items.includes(label.querySelector('[data-size]').dataset.size) && sizes.includes(label.querySelector('[data-size]').dataset.size));
+      if (!active.length) continue;
+      const heading = document.createElement('strong');
+      heading.dataset.sizeHeading='';
+      heading.textContent=group.name;
+      heading.style.cssText='grid-column:1/-1;margin-top:12px;padding:8px 10px;border-left:4px solid #a5ed4c;background:rgba(165,237,76,.08);border-radius:4px';
+      sizeGrid.append(heading);
+      active.forEach(label=>sizeGrid.append(label));
+    }
+    orderedLabels.filter(label => !groups.some(group=>group.items.includes(label.querySelector('[data-size]').dataset.size))).forEach(label=>sizeGrid.append(label));
     for (const input of row.querySelectorAll('[data-size]')) {
       input.disabled = !sizes.includes(input.dataset.size);
       input.closest('label').hidden = input.disabled;
@@ -856,7 +878,8 @@ COLLARS=('Careca','Polo','V',*PADRE_COLLARS)
 SLEEVES=('Curta','Longa')
 SIZE_OPTIONS=('2','4','6','8','10','12','14','16','P','M','G','GG','XG','XGG','EX')
 PANTS_SIZES=tuple(str(size) for size in range(34,61,2))
-SHORT_SIZES=(*SIZE_OPTIONS,*PANTS_SIZES)
+LETTER_SIZES=('P','M','G','GG','XG','XGG','EX')
+SHORT_SIZES=(*LETTER_SIZES,*PANTS_SIZES)
 
 BABYLOOK_SIZES=tuple(f'{size} Babylook' for size in ('P','M','G','GG','XG','XGG'))
 SHIRT_SIZE_OPTIONS=(*SIZE_OPTIONS[:-1],'XG','XGG',*BABYLOOK_SIZES)
@@ -879,7 +902,7 @@ def order_form_options(previous=(),method=None):
  saved={record.field:record.options for record in OrderFormOptions.query.all()}
  if 'collar_v2' in saved:saved['collar']=saved['collar_v2']
  elif 'collar' in saved:saved['collar']=list(dict.fromkeys((*saved['collar'],*PADRE_COLLARS)))
- options={field:list(saved.get(field,default)) for field,(_,default,_) in ORDER_FORM_FIELDS.items()}
+ options={field:list(dict.fromkeys((*default,*saved.get(field,())))) for field,(_,default,_) in ORDER_FORM_FIELDS.items()}
  if 'Babylook' in options['shirt_size']:
   sizes=options['shirt_size']
   index=sizes.index('Babylook')
@@ -1343,7 +1366,7 @@ shareForm.addEventListener('submit', async event => {
 <template data-payment-template><div class="grid" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:end;margin:12px 0;padding:12px;border:1px solid #c9d5c4;border-radius:10px">
 <label>Forma de pagamento<select name="pay_method"><option value="">Selecione</option>{% for method in methods %}<option>{{method}}</option>{% endfor %}</select></label>
 <label>Valor recebido<input name="pay_amount" type="number" min=".01" step=".01" placeholder="0,00"></label>
-<button type="button" data-remove-payment style="grid-column:1/-1;justify-self:start;width:auto;min-width:145px;max-width:100%;padding:10px 16px">Remover forma</button>
+<button type="button" data-remove-payment style="grid-column:1/-1;justify-self:start;display:inline-block!important;width:fit-content!important;min-width:0!important;max-width:100%!important;padding:10px 16px!important;margin:0!important">Remover forma</button>
 </div></template>
 <button type="button" data-add-payment style="display:inline-block;width:auto;max-width:100%;padding:10px 16px;margin:8px 0">+ Adicionar forma de pagamento</button>
 </fieldset><button>Registrar pagamentos</button></form><script>
