@@ -14,7 +14,7 @@ app.secret_key=os.environ['SECRET_KEY']
 url=os.environ.get('DATABASE_URL','sqlite:////tmp/sistema-os-demo.db')
 if url.startswith('postgres://'):url='postgresql+psycopg://'+url[11:]
 if url.startswith('postgresql://'):url='postgresql+psycopg://'+url[13:]
-app.config.update(SQLALCHEMY_DATABASE_URI=url,SQLALCHEMY_TRACK_MODIFICATIONS=False,SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SECURE=True,SESSION_COOKIE_SAMESITE='Lax',MAX_CONTENT_LENGTH=7000000,MAX_FORM_MEMORY_SIZE=7000000)
+app.config.update(SQLALCHEMY_DATABASE_URI=url,SQLALCHEMY_TRACK_MODIFICATIONS=False,SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SECURE=True,SESSION_COOKIE_SAMESITE='Lax',MAX_CONTENT_LENGTH=12000000,MAX_FORM_MEMORY_SIZE=12000000)
 app.config.update(PERMANENT_SESSION_LIFETIME=timedelta(days=365),SESSION_REFRESH_EACH_REQUEST=True)
 db=SQLAlchemy(app)
 class Store(db.Model):
@@ -769,6 +769,7 @@ async function addArtFiles(files) {
   } finally {
     readingArt = false;
     artFiles.disabled = false;
+    artArea.dispatchEvent(new Event('change',{bubbles:true}));
   }
 }
 artFiles.addEventListener('change', () => {
@@ -836,27 +837,29 @@ for (const group of document.querySelectorAll('[data-payments]')) {
   const payload={};for(const [k,v] of data){if(typeof v==='string'&&!['csrf','draft_id','draft_order'].includes(k))(payload[k]??=[]).push(v);}
   return {data,payload};
  }
- let last=JSON.stringify(server),busy=false,submitting=false;
+ let last=JSON.stringify(server),busy=false,submitting=false,queued=false;
  let baseline=JSON.stringify(collect().payload),dirty=Object.keys(restored).length>0, timer;
  const database=new Promise((resolve,reject)=>{const req=indexedDB.open('osdstak-drafts',1);req.onupgradeneeded=()=>req.result.createObjectStore('drafts');req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});
  database.catch(()=>{});
  async function backup(payload){try{const db=await database;await new Promise((resolve,reject)=>{const tx=db.transaction('drafts','readwrite');tx.objectStore('drafts').put(payload,storageKey);tx.oncomplete=resolve;tx.onerror=reject;tx.onabort=reject;});return true;}catch{return false;}}
  async function clearBackup(){try{localStorage.removeItem(storageKey);const db=await database;db.transaction('drafts','readwrite').objectStore('drafts').delete(storageKey);}catch{}}
- database.then(db=>new Promise((resolve,reject)=>{const req=db.transaction('drafts').objectStore('drafts').get(storageKey);req.onsuccess=()=>resolve(req.result);req.onerror=reject;})).then(saved=>{if(saved&&!local&&!dirty){restorePayload(saved);dirty=true;status.textContent='Rascunho recuperado do navegador';persist(true);}}).catch(()=>{});
+ database.then(db=>new Promise((resolve,reject)=>{const req=db.transaction('drafts').objectStore('drafts').get(storageKey);req.onsuccess=()=>resolve(req.result);req.onerror=reject;})).then(saved=>{if(saved&&!local&&JSON.stringify(saved)!==JSON.stringify(server)&&!dirty){restorePayload(saved);dirty=true;status.textContent='Rascunho recuperado do navegador';persist(true);}}).catch(()=>{});
  history.replaceState(null,'',location.pathname+'?draft='+encodeURIComponent(key));
  async function persist(force=false){
-  if(busy||submitting||readingArt)return;
+  if(submitting)return;
+  if(busy||readingArt){queued=true;return;}
+  queued=false;
   const {data,payload}=collect(), snapshot=JSON.stringify(payload);
   if(!force&&(!dirty||snapshot===last))return;
   busy=true;status.textContent='Salvando rascunho…';
   let localOk=false;try{localStorage.setItem(storageKey,snapshot);localOk=true;}catch{}
   localOk=(await backup(payload))||localOk;
-  try{const res=await fetch('/rascunhos/salvar',{method:'POST',body:data});if(!res.ok)throw Error();const result=await res.json();if(!result.ok||result.draft_id!==key)throw Error();last=snapshot;if(result.saved_order_id){await clearBackup();status.textContent='Pedido salvo definitivamente';}else{status.textContent='Rascunho salvo no servidor — disponível na aba Rascunhos';}}
+  try{const res=await fetch('/rascunhos/salvar',{method:'POST',body:new URLSearchParams(data)});if(!res.ok)throw Error('HTTP '+res.status);const result=await res.json();if(!result.ok||result.draft_id!==key)throw Error();last=snapshot;if(JSON.stringify(collect().payload)===snapshot){await clearBackup();}if(result.saved_order_id){await clearBackup();status.textContent='Pedido salvo definitivamente';}else{status.textContent='Rascunho salvo no servidor — disponível na aba Rascunhos';}}
   catch{status.textContent=localOk?'Cópia local salva — ainda NÃO aparece na aba Rascunhos; tentando enviar':'Rascunho não salvo — tente novamente';}
-  finally{busy=false;}
+  finally{busy=false;if(queued&&!submitting&&!readingArt){queued=false;setTimeout(()=>persist(true),0);}}
  }
  document.getElementById('save-draft').addEventListener('click',()=>persist(true));
- function changed(){if(submitting)return;dirty=true;const {payload}=collect();try{localStorage.setItem(storageKey,JSON.stringify(payload));}catch{}backup(payload);clearTimeout(timer);timer=setTimeout(()=>persist(),700);}
+ function changed(){if(submitting)return;dirty=true;const {payload}=collect();try{localStorage.setItem(storageKey,JSON.stringify(payload));}catch{try{localStorage.removeItem(storageKey);}catch{}}backup(payload);clearTimeout(timer);timer=setTimeout(()=>persist(),700);}
  form.addEventListener('input',changed);form.addEventListener('change',changed);
  const observer=new MutationObserver(changed);observer.observe(piecesList,{childList:true});observer.observe(artPreviews,{childList:true});
  window.addEventListener('online',()=>persist(true));
@@ -868,7 +871,7 @@ for (const group of document.querySelectorAll('[data-payments]')) {
   try{localStorage.setItem(storageKey,JSON.stringify(payload));}catch{}
   await backup(payload);
   try{
-   const res=await fetch(form.action,{method:'POST',body:data,redirect:'follow'});
+   const res=await fetch(form.action,{method:'POST',body:new URLSearchParams(data),redirect:'follow'});
    const target=new URL(res.url,location.href);
    if(res.ok&&res.redirected&&target.origin===location.origin&&/^\/os\/\d+$/.test(target.pathname)){
     await clearBackup();location.assign(target.href);return;
