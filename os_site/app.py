@@ -595,12 +595,12 @@ FORM='''<form id="order-form" method="post" enctype="multipart/form-data"><input
 </section><label>Observações<textarea name="notes" style="width:100%">{{o.notes if o else ''}}</textarea></label><div class="grid"><label>Valor total<input name="total" type="number" step=".01" min="0" value="{{o.total if o else ''}}" required></label></div><fieldset data-payments style="margin:12px 0;padding:12px;border:1px solid #648b4a;border-radius:8px">
 <legend>Pagamentos recebidos</legend>
 {% if existing_payments %}<h3>Pagamentos já registrados</h3><p>Altere a forma sem lançar novamente o valor recebido.</p>{% for payment,method in existing_payments %}<label>R$ {{payment.amount}} — Forma de pagamento<select name="existing_method_{{payment.id}}"><option value="" disabled {% if not method %}selected{% endif %}>Selecione</option>{% for m in methods %}<option {% if m==method %}selected{% endif %}>{{m}}</option>{% endfor %}</select></label>{% endfor %}{% endif %}<p>Novos recebimentos (opcional). Preencha o valor somente se recebeu outro pagamento.</p><div data-payment-rows></div>
-<template data-payment-template><div class="grid" style="align-items:end">
+<template data-payment-template><div class="grid" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:end;margin:12px 0;padding:12px;border:1px solid #c9d5c4;border-radius:10px">
 <label>Forma de pagamento<select name="pay_method"><option value="">Selecione</option>{% for method in methods %}<option>{{method}}</option>{% endfor %}</select></label>
 <label>Valor recebido<input name="pay_amount" type="number" min=".01" step=".01" placeholder="0,00"></label>
-<button type="button" data-remove-payment>Remover forma</button>
+<button type="button" data-remove-payment style="grid-column:1/-1;justify-self:start;width:auto;min-width:145px;max-width:100%;padding:10px 16px">Remover forma</button>
 </div></template>
-<button type="button" data-add-payment>+ Adicionar forma de pagamento</button>
+<button type="button" data-add-payment style="display:inline-block;width:auto;max-width:100%;padding:10px 16px;margin:8px 0">+ Adicionar forma de pagamento</button>
 </fieldset><button>Salvar</button></form><script>
 const piecesList = document.getElementById('pieces');
 const pieceTemplate = document.getElementById('piece-template');
@@ -1340,12 +1340,12 @@ shareForm.addEventListener('submit', async event => {
 </form>{% endif %}<p><b>Interno:</b> R$ {{o.total}} total | R$ {{paid(o)}} recebido | R$ {{o.total-paid(o)}} restante</p>{% if payment_methods %}<b>Recebido por forma de pagamento</b><ul>{% for method,amount in payment_methods.items() %}<li>{{method}} — R$ {{amount}}</li>{% endfor %}</ul>{% endif %}<form method="post" action="/os/{{o.id}}/pay"><input type="hidden" name="csrf" value="{{csrf}}"><fieldset data-payments style="margin:12px 0;padding:12px;border:1px solid #648b4a;border-radius:8px">
 <legend>Pagamentos recebidos</legend>
 <div data-payment-rows></div>
-<template data-payment-template><div class="grid" style="align-items:end">
+<template data-payment-template><div class="grid" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:end;margin:12px 0;padding:12px;border:1px solid #c9d5c4;border-radius:10px">
 <label>Forma de pagamento<select name="pay_method"><option value="">Selecione</option>{% for method in methods %}<option>{{method}}</option>{% endfor %}</select></label>
 <label>Valor recebido<input name="pay_amount" type="number" min=".01" step=".01" placeholder="0,00"></label>
-<button type="button" data-remove-payment>Remover forma</button>
+<button type="button" data-remove-payment style="grid-column:1/-1;justify-self:start;width:auto;min-width:145px;max-width:100%;padding:10px 16px">Remover forma</button>
 </div></template>
-<button type="button" data-add-payment>+ Adicionar forma de pagamento</button>
+<button type="button" data-add-payment style="display:inline-block;width:auto;max-width:100%;padding:10px 16px;margin:8px 0">+ Adicionar forma de pagamento</button>
 </fieldset><button>Registrar pagamentos</button></form><script>
 for (const group of document.querySelectorAll('[data-payments]')) {
  const rows = group.querySelector('[data-payment-rows]');
