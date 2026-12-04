@@ -853,7 +853,7 @@ PRODUCTS=('Sublimação','Bordado','Serigrafia')
 PADRE_COLLARS=('Padre','Padre com zíper')
 COLLARS=('Careca','Polo','V',*PADRE_COLLARS)
 SLEEVES=('Curta','Longa')
-SIZE_OPTIONS=('2','4','6','8','10','12','14','16','P','M','G','GG','EX')
+SIZE_OPTIONS=('2','4','6','8','10','12','14','16','P','M','G','GG','EX',*tuple(str(n) for n in range(34,61,2)))
 
 BABYLOOK_SIZES=tuple(f'{size} Babylook' for size in ('P','M','G','GG','XG','XGG'))
 SHIRT_SIZE_OPTIONS=(*SIZE_OPTIONS[:-1],'XG','XGG',*BABYLOOK_SIZES)
