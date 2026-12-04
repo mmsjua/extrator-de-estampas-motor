@@ -51,7 +51,7 @@ function field(name,label,type='text',opts={}){
 function number(name,label,opts={}){return field(name,label,'number',{step:'1',...opts})}
 function price(name,label,opts={}){return number(name,label,{step:'.01',min:0,...opts})}
 function select(name,label,list,value='',required=false){
- return el('label',{},label,el('select',{name,required},list.map(t=>{
+ return el('label',{},label,el('select',{name,required,'aria-label':label},list.map(t=>{
    const [id,caption]=Array.isArray(t)?t:[t,t];const o=el('option',{value:id},caption);
    if(String(id)===String(value))o.selected=true;return o;
  })));
@@ -212,12 +212,12 @@ async function paymentModal(o,p,refund=false){
  if(refund){
    const items=o.entries.filter(x=>x.kind==='payment');
    if(!items.length){message('Não há recebimento para estornar.',true);return}
-   question('Estornar recebimento',[
-     para('O estorno entra no caixa atual e não altera o caixa que já foi fechado.','muted'),
+   question('Autorizar devolução',[
+     para('Autorizar não lança dinheiro. Confirme a devolução realizada depois, no caixa aberto, sem alterar caixas fechados.','muted'),
      select('entry','Recebimento original',items.map(x=>[x.id,'#'+x.id+' · '+x.method+' · '+brl(x.amount)+' · '+fmt(x.created)]),'',true),
-     payment(),field('note','Motivo','textarea',{required:true,maxlength:600}),field('proof','Comprovante (opcional)','url'),
+     payment(),field('note','Motivo','textarea',{required:true,maxlength:600}),
      field('cancel','Cancelar a OS se todos os pagamentos dela tiverem sido estornados','checkbox'), authFields()
-   ],async d=>(await once('pedidos/'+o.id+'/estornar',{...d,part:p.id,cancel:d.cancel==='on'}),{message:'Estorno registrado.'}));
+   ],d=>once('pedidos/'+o.id+'/autorizar-devolucao',{...d,part:p.id,cancel:d.cancel==='on'}),'Autorizar');
    return;
  }
  const cs=await api('clientes'),avail=cs.find(c=>c.id===o.client)?.credit||0;
@@ -236,7 +236,16 @@ async function paymentModal(o,p,refund=false){
  },'Receber');
  }catch(e){message(e.message,true)}
 }
+function finishRefund(o,r){
+ question('Confirmar devolução realizada',[
+  para(brl(r.amount)+' · '+r.method+' · autorização de '+r.approver),
+  para('Só confirme se o dinheiro já foi devolvido. O lançamento será feito no caixa aberto.','muted'),
+  field('performed','Quem realizou a devolução? (opcional)','text',{maxlength:120}),
+  field('proof','Link HTTPS do comprovante (opcional)','url')
+ ],d=>api('pedidos/'+o.id+'/realizar-devolucao',{...d,refund:r.id}),'Confirmar devolução');
+}
 function nextStage(o,p){
+ if(!me.finance&&!me.production_departments.includes(p.stage))return null;
  const list=me.finance?me.stages.slice(1,-1):me.stages.slice(me.stages.indexOf(p.stage)+1,me.stages.indexOf(p.stage)+2).filter(x=>!['Cancelada','Entregue'].includes(x));
  if(!list.length)return null;
  return button('Atualizar etapa',()=>question('Enviar OS para outra etapa',[
@@ -258,8 +267,8 @@ async function ordersPage(){
  if(!orderId){
    const os=await api('pedidos');
    return [heading(me.finance?'Abra um pedido para acompanhar suas OS, pagamentos e etapas.':'Acompanhe as OS da sua loja e encaminhe para a próxima etapa.',me.finance?button('Novo pedido',()=>pricingForm('order','pedidos'),true):null,me.master?button('Importar OS de teste',importOrder):null),
-     section('Pedidos da loja',table(['Pedido','Cliente','OS vinculadas','Atendente','Abertura','Ação'],os.map(x=>[
-       String(x.serial).padStart(4,'0'),x.customer,x.count,x.actor,fmt(x.created),button('Abrir',()=>{orderId=x.id;load()})
+     section('Pedidos da loja',table(['Pedido','Cliente','OS vinculadas','Avisos de produção','Atendente','Abertura','Ação'],os.map(x=>[
+       String(x.serial).padStart(4,'0'),x.customer,x.count,[(x.extras?x.extras+' extra(s) em aberto':'') , (x.cancellations?x.cancellations+' cancelada(s)':'')].filter(Boolean).join(' · ')||'—',x.actor,fmt(x.created),button('Abrir',()=>{orderId=x.id;load()})
      ])))];
  }
  const o=await api('pedidos/'+orderId);
@@ -275,12 +284,15 @@ async function ordersPage(){
     me.finance?para('Total '+brl(p.total)+' · Recebido '+brl(p.paid)+' · Falta '+brl(p.due_amount)):para('Pagamento: '+p.pct+'%'),
     row(a('Imprimir produção','/documentos/producao/'+o.id+'?os='+p.id),!['Cancelada','Entregue'].includes(p.stage)?nextStage(o,p):null,
          me.finance&&p.stage!=='Cancelada'?button('Receber',()=>paymentModal(o,p),true):null,
-         me.finance&&p.paid>0?button('Estornar',()=>paymentModal(o,p,true)):null));
+         me.finance&&p.paid>0?button('Devolução',()=>paymentModal(o,p,true)):null));
    if(p.stage==='Entregue'||p.stage==='Cancelada')node.classList.add('muted-panel');
    return node;
  });
  return [overview,me.finance?grid(metric('Total',brl(o.total)),metric('Recebido',brl(o.paid)),metric('A receber',brl(o.balance))):null,
    el('div',{class:'stack'},parts),
+   me.finance&&o.pending_refunds?.length?section('Devoluções autorizadas, aguardando realização',table(['Valor','Forma','Motivo','Autorização','Ação'],o.pending_refunds.map(r=>[
+     brl(r.amount),r.method,r.note,r.approver,button('Confirmar realização',()=>finishRefund(o,r),true)
+   ]))):null,
    me.finance?section('Histórico de pagamentos',table(['Nº','Movimentação','Forma','Valor','Destino','Atendente','Data'],o.entries.map(e=>[
      e.id,types[e.kind]||e.kind,e.method,brl(e.amount)+(e.credit>0?' · crédito '+brl(e.credit):''),e.destination_label||'—',e.actor,fmt(e.created)
    ]))):null];
@@ -323,7 +335,7 @@ async function auditPage(){
 }
 function editUser(u){
  const existing=u?{...u,stores:JSON.parse(u.stores),flags:JSON.parse(u.flags)}:null;
- const flags={financeiro:'Acesso financeiro adicional',relatorios:'Relatórios gerenciais',validade:'Alterar validade de orçamento',autorizar:'Autorizar por código individual'};
+ const flags={financeiro:'Acesso financeiro adicional',relatorios:'Relatórios gerenciais',validade:'Alterar validade de orçamento',autorizar:'Autorizar por código individual',design:'Encaminhar após Design',impressao:'Encaminhar após Impressão',producao:'Encaminhar após Produção'};
  question(existing?'Editar usuário':'Novo usuário',[
    field('name','Usuário','text',{value:existing?.name||'',required:true,readonly:existing?true:undefined,maxlength:40}),
    select('role','Perfil',['Atendente','Produção','Master'],existing?.role||'Atendente',true),

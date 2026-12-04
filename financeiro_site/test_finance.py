@@ -92,8 +92,16 @@ class FinancialFlows(unittest.TestCase):
         original=next(e for e in final['entries'] if e['method']=='PIX')['id']
         data={'part':p1,'entry':original,'method':'Dinheiro','amount':'10','note':'Cancelamento parcial'}
         post(self.cashier,path+'/estornar',data,403)
-        refund=post(self.cashier,path+'/estornar',{**data,**self.approval})
+        authorized=post(self.cashier,path+'/autorizar-devolucao',{**data,**self.approval})
+        pre=get(self.cashier,path)
+        self.assertEqual(pre['balance'],0)
+        self.assertEqual(len(pre['pending_refunds']),1)
+        post(self.cashier,path+'/estornar',{**data,**self.approval},409)
+        post(self.cashier,path+'/realizar-devolucao',{'refund':authorized['id'],'performed':'Proprietária (teste)'})
+        post(self.cashier,path+'/realizar-devolucao',{'refund':authorized['id']},409)
+        refund=get(self.cashier,path)
         self.assertEqual(refund['balance'],1000)
+        self.assertFalse(refund['pending_refunds'])
         post(self.cashier,path+'/estornar',{**data,**self.approval},409)
         cs=get(self.master,'relatorios')['cashes']
         self.assertEqual([c['expected'] for c in cs],[10000,11000])

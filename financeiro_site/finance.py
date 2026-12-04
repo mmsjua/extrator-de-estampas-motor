@@ -14,6 +14,7 @@ bp = Blueprint('finance', __name__)
 METHODS = ('Dinheiro', 'PIX', 'Crédito', 'Débito')
 STAGES = ('Aguardando entrada', 'Design', 'Impressão', 'Produção', 'Disponível para retirada', 'Entregue', 'Cancelada')
 BR = ZoneInfo('America/Recife')
+PRODUCTION_ROLES={'Design':'design','Impressão':'impressao','Produção':'producao'}
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS f_users(name TEXT PRIMARY KEY, password TEXT NOT NULL, role TEXT NOT NULL, stores TEXT NOT NULL, active INTEGER NOT NULL, flags TEXT NOT NULL, discount INTEGER NOT NULL, pin TEXT);
 CREATE TABLE IF NOT EXISTS f_settings(store TEXT PRIMARY KEY, validity INTEGER NOT NULL DEFAULT 30, deposit INTEGER NOT NULL DEFAULT 50);
@@ -23,6 +24,7 @@ CREATE TABLE IF NOT EXISTS f_orders(id INTEGER PRIMARY KEY, store TEXT NOT NULL,
 CREATE TABLE IF NOT EXISTS f_parts(id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL, seq INTEGER NOT NULL, items TEXT NOT NULL, gross INTEGER NOT NULL, total INTEGER NOT NULL, approval TEXT, discount INTEGER NOT NULL, due TEXT NOT NULL, artwork TEXT NOT NULL, stage TEXT NOT NULL, created TEXT NOT NULL, actor TEXT NOT NULL, UNIQUE(order_id,seq));
 CREATE TABLE IF NOT EXISTS f_entries(id INTEGER PRIMARY KEY, store TEXT NOT NULL, client INTEGER NOT NULL, order_id INTEGER, cash_id INTEGER, kind TEXT NOT NULL, method TEXT NOT NULL, amount INTEGER NOT NULL, destination INTEGER, destination_label TEXT, note TEXT NOT NULL, proof TEXT, actor TEXT NOT NULL, approver TEXT, created TEXT NOT NULL, original INTEGER);
 CREATE TABLE IF NOT EXISTS f_alloc(entry INTEGER NOT NULL, part INTEGER NOT NULL, amount INTEGER NOT NULL, PRIMARY KEY(entry,part));
+CREATE TABLE IF NOT EXISTS f_refunds(id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL, part INTEGER NOT NULL, original INTEGER NOT NULL, amount INTEGER NOT NULL, method TEXT NOT NULL, destination INTEGER, note TEXT NOT NULL, actor TEXT NOT NULL, approver TEXT NOT NULL, authorized TEXT NOT NULL, cancel INTEGER NOT NULL, executed INTEGER);
 CREATE TABLE IF NOT EXISTS f_credit(entry INTEGER PRIMARY KEY, client INTEGER NOT NULL, amount INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS f_audit(id INTEGER PRIMARY KEY, store TEXT NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, target TEXT NOT NULL, details TEXT NOT NULL, created TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS f_cash_meta(cash_id INTEGER PRIMARY KEY, closed_by TEXT NOT NULL, observation TEXT NOT NULL, expected INTEGER NOT NULL);
@@ -146,6 +148,7 @@ def detail(db,s,oid):
     r['entries']=rows(db,'SELECT e.id,e.kind,e.method,e.amount,e.destination_label,e.note,e.proof,e.actor,e.approver,e.created,COALESCE(c.amount,0) credit FROM f_entries e LEFT JOIN f_credit c ON c.entry=e.id WHERE e.order_id=? ORDER BY e.id DESC',(oid,))
     for e in r['entries']:
         e['allocations']=rows(db,'SELECT p.seq,a.amount FROM f_alloc a JOIN f_parts p ON p.id=a.part WHERE a.entry=? ORDER BY p.seq',(e['id'],))
+    r['pending_refunds']=rows(db,'SELECT id,part,original,amount,method,note,actor,approver,authorized,cancel FROM f_refunds WHERE order_id=? AND executed IS NULL ORDER BY id',(oid,))
     return r
 
 def price_lines(db,s,u,d):
@@ -270,21 +273,47 @@ def collect(db,s,n,o,d):
     log(db,s,n,'recebimento',o['id'],{'amount':sum(amounts)})
     return detail(db,s,o['id'])
 
-def refund(db,s,n,o,d):
-    c=current_cash(db,s,n)
+def refund_terms(db,s,o,d,reservation=None):
     pid=integer(d.get('part'),1,10**12)
     p=getpart(db,o['id'],pid)
     original=integer(d.get('entry'),1,10**12)
-    source=one(db,"SELECT * FROM f_entries WHERE id=? AND store=? AND order_id=? AND kind='payment'",(original,s,o['id']))
+    source=one(db,"SELECT id FROM f_entries WHERE id=? AND store=? AND order_id=? AND kind='payment'",(original,s,o['id']))
     if not source: raise Problem('Selecione o recebimento original.',404)
     available=one(db,"SELECT amount FROM f_alloc WHERE entry=? AND part=?",(original,pid))
     backed=val(db,"SELECT -COALESCE(SUM(a.amount),0) FROM f_entries e JOIN f_alloc a ON a.entry=e.id WHERE e.original=? AND a.part=? AND e.kind='refund'",(original,pid))
+    pending=val(db,"SELECT COALESCE(SUM(amount),0) FROM f_refunds WHERE order_id=? AND original=? AND part=? AND executed IS NULL AND id<>?",(o['id'],original,pid,reservation or 0))
     amount=money(d.get('amount'))
     note=text(d.get('note'),600)
     if not note: raise Problem('Descreva o motivo da devolução.')
-    if not available or amount>available['amount']-backed: raise Problem('O estorno supera o valor restante do recebimento nesta OS.',409)
-    if d.get('method')=='Dinheiro' and amount>cash_expected(db,c): raise Problem('Saldo físico insuficiente no caixa atual.',409)
+    if not available or amount>available['amount']-backed-pending: raise Problem('O valor supera o saldo disponível para estorno nesta OS.',409)
+    return p,pid,original,amount,note
+
+def authorize_refund(db,s,n,o,d):
+    p,pid,original,amount,note=refund_terms(db,s,o,d)
+    dest,_=destination(db,s,d.get('method'),d)
     auth=approve(db,s,d)
+    rid=db.execute('INSERT INTO f_refunds(order_id,part,original,amount,method,destination,note,actor,approver,authorized,cancel) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+        (o['id'],pid,original,amount,d.get('method'),dest,note,n,auth,now(),int(d.get('cancel') is True))).lastrowid
+    log(db,s,n,'devolução autorizada',rid,{'part':pid,'amount':amount,'approved':auth})
+    return {'message':'Devolução autorizada, mas ainda não lançada no caixa.','id':rid}
+
+def complete_refund(db,s,n,o,d):
+    rid=integer(d.get('refund'),1,10**12)
+    r=one(db,'SELECT * FROM f_refunds WHERE id=? AND order_id=? AND executed IS NULL',(rid,o['id']))
+    if not r: raise Problem('A autorização não existe ou a devolução já foi realizada.',409)
+    note=r['note']
+    performed=text(d.get('performed'),120)
+    if performed: note=(note+' · Realizado por: '+performed)[:600]
+    result=refund(db,s,n,o,{'part':r['part'],'entry':r['original'],'amount':str(Decimal(r['amount'])/100),
+        'note':note,'method':r['method'],'destination':r['destination'],'cancel':bool(r['cancel']),'proof':d.get('proof')},r)
+    log(db,s,n,'devolução confirmada',rid,{'entry':result['entries'][0]['id'],'approved':r['approver'],'declared_by':n})
+    return {'message':'Devolução realizada e registrada no caixa atual.'}
+
+def refund(db,s,n,o,d,reservation=None):
+    c=current_cash(db,s,n)
+    p,pid,original,amount,note=refund_terms(db,s,o,d,reservation['id'] if reservation else None)
+    if d.get('method')=='Dinheiro' and amount>cash_expected(db,c): raise Problem('Saldo físico insuficiente no caixa atual.',409)
+    auth=reservation['approver'] if reservation else approve(db,s,d)
     eid=record_entry(db,s,n,o,c,'refund',d.get('method'),amount,d,note,auth,original)
     db.execute('INSERT INTO f_alloc VALUES(?,?,?)',(eid,pid,-amount))
     if d.get('cancel') is True:
@@ -295,6 +324,7 @@ def refund(db,s,n,o,d):
         left=next(x for x in part_list(db,o['id']) if x['id']==p['id'])['paid']
         if left*100<p['total']*settings(db,s)['deposit']: db.execute("UPDATE f_parts SET stage='Aguardando entrada' WHERE id=?",(pid,))
     log(db,s,n,'estorno',eid,{'original':original,'part':pid,'amount':amount,'reason':note,'approved':auth})
+    if reservation: db.execute('UPDATE f_refunds SET executed=? WHERE id=?',(eid,reservation['id']))
     return detail(db,s,o['id'])
 
 EXTRA="""
@@ -390,7 +420,7 @@ def user_save(db,s,n,d):
     stores=d.get('stores')
     if not isinstance(stores,list) or not stores or any(x not in ('1','2','3') for x in stores): raise Problem('Selecione as lojas permitidas.')
     flags=d.get('flags',[])
-    if not isinstance(flags,list) or any(x not in ('relatorios','validade','autorizar','financeiro') for x in flags): raise Problem('Permissões inválidas.')
+    if not isinstance(flags,list) or any(x not in ('relatorios','validade','autorizar','financeiro','design','impressao','producao') for x in flags): raise Problem('Permissões inválidas.')
     if username==n and (d['role']!='Master' or set(stores)!={'1','2','3'} or d.get('active') is False): raise Problem('Não remova seu próprio acesso Master.')
     if d['role']=='Master' and set(stores)!={'1','2','3'}: raise Problem('Master deve ter acesso a todas as lojas.')
     active=int(d.get('active') is not False)
@@ -445,7 +475,7 @@ def api(endpoint):
         if not finance and endpoint not in ('inicio','pedidos') and not re.fullmatch(r'pedidos/\d+(?:/status)?',endpoint): raise Problem('Acesso somente à produção.',403)
         if request.method=='GET':
             if endpoint=='inicio':
-                return jsonify(user=n,role=u['role'],store=s,finance=finance,settings=settings(db,s) if finance else None,stages=STAGES,methods=METHODS,master=u['role']=='Master',reports=permitted(u,'relatorios'))
+                return jsonify(user=n,role=u['role'],store=s,finance=finance,settings=settings(db,s) if finance else None,stages=STAGES,methods=METHODS,master=u['role']=='Master',reports=permitted(u,'relatorios'),production_departments=[stage for stage,flag in PRODUCTION_ROLES.items() if permitted(u,flag)])
             if endpoint=='caixas':
                 c=one(db,'SELECT * FROM cash WHERE store=? AND operator=? AND ended IS NULL',(s,n))
                 return jsonify(cash=cash_summary(db,c,permitted(u,'relatorios')) if c else None,open=rows(db,'SELECT id,operator,started FROM cash WHERE store=? AND ended IS NULL ORDER BY id DESC',(s,)))
@@ -472,7 +502,7 @@ def api(endpoint):
             if endpoint=='orcamentos':
                 return jsonify([quote_view(db,s,q) for q in rows(db,'SELECT * FROM f_quotes WHERE store=? ORDER BY id DESC LIMIT 200',(s,))])
             if endpoint=='pedidos':
-                data=rows(db,'SELECT o.id,o.serial,o.actor,o.created,c.name customer,(SELECT COUNT(*) FROM f_parts p WHERE p.order_id=o.id) count FROM f_orders o JOIN f_clients c ON c.id=o.client WHERE o.store=? ORDER BY o.id DESC LIMIT 300',(s,))
+                data=rows(db,"SELECT o.id,o.serial,o.actor,o.created,c.name customer,(SELECT COUNT(*) FROM f_parts p WHERE p.order_id=o.id) count,(SELECT COUNT(*) FROM f_parts p WHERE p.order_id=o.id AND p.seq>1 AND p.stage NOT IN ('Entregue','Cancelada')) extras,(SELECT COUNT(*) FROM f_parts p WHERE p.order_id=o.id AND p.stage='Cancelada') cancellations FROM f_orders o JOIN f_clients c ON c.id=o.client WHERE o.store=? ORDER BY o.id DESC LIMIT 300",(s,))
                 return jsonify(data)
             m=re.fullmatch(r'pedidos/(\d+)',endpoint)
             if m:
@@ -595,7 +625,7 @@ def api(endpoint):
                 db.execute('UPDATE f_quotes SET converted=? WHERE id=?',(oid,r['id']))
                 log(db,s,n,'orçamento convertido',r['id'],{'order':oid,'part':pid})
                 result=detail(db,s,oid)
-        elif (m:=re.fullmatch(r'pedidos/(\d+)/(extra|receber|estornar|status)',endpoint)):
+        elif (m:=re.fullmatch(r'pedidos/(\d+)/(extra|receber|estornar|autorizar-devolucao|realizar-devolucao|status)',endpoint)):
             o=order(db,s,int(m[1]))
             action=m[2]
             if action=='extra':
@@ -604,6 +634,8 @@ def api(endpoint):
                 result=detail(db,s,o['id'])
             elif action=='receber': result=collect(db,s,n,o,d)
             elif action=='estornar': result=refund(db,s,n,o,d)
+            elif action=='autorizar-devolucao': result=authorize_refund(db,s,n,o,d)
+            elif action=='realizar-devolucao': result=complete_refund(db,s,n,o,d)
             else:
                 p=getpart(db,o['id'],integer(d.get('part'),1,10**12))
                 stage=d.get('stage')
@@ -611,6 +643,7 @@ def api(endpoint):
                 x=next(x for x in part_list(db,o['id']) if x['id']==p['id'])
                 if x['paid']*100<p['total']*settings(db,s)['deposit']: raise Problem('Ainda falta a entrada mínima para iniciar produção.',409)
                 if stage=='Entregue' and (not finance or x['paid']<p['total']): raise Problem('Apenas o atendimento pode registrar entrega. Confira se a OS está quitada.',409)
+                if not finance and (p['stage'] not in PRODUCTION_ROLES or not permitted(u,PRODUCTION_ROLES[p['stage']])): raise Problem('Você não tem permissão para movimentar a etapa atual.',403)
                 if not finance and STAGES.index(stage)!=STAGES.index(p['stage'])+1: raise Problem('Encaminhe a OS para a próxima etapa.',409)
                 art=link(d.get('artwork')) if d.get('artwork') else p['artwork']
                 db.execute('UPDATE f_parts SET stage=?,artwork=? WHERE id=?',(stage,art,p['id']))

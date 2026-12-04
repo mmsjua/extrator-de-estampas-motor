@@ -7,7 +7,7 @@ Esta aplicação é isolada. Não utiliza o banco, os usuários, as credenciais 
 1. Entre como Master, selecione uma loja e abra **Administração**. Cadastre usuários, permissões, código individual e regras da loja.
 2. Cadastre as faixas de preço em **Preços e catálogo** e os destinos em **Contas e maquininhas**.
 3. Cadastre um cliente. Crie um orçamento, imprima ou converta em pedido. O orçamento respeita a validade e preserva o preço até expirar.
-4. Abra o caixa antes de receber. Dentro de um pedido, selecione a OS vinculada para receber ou estornar. **Pedido extra** cria outra OS dentro do mesmo pedido, com produção e entrega próprias.
+4. Abra o caixa antes de receber. Dentro de um pedido, selecione a OS vinculada para receber ou autorizar uma devolução. A devolução só gera saída ao confirmar sua realização no caixa aberto. **Pedido extra** cria outra OS dentro do mesmo pedido, com produção e entrega próprias.
 5. Feche o turno com a contagem física. Em **Relatórios**, imprima o turno ou um período, ou selecione **Salvar como PDF** na janela de impressão. A via de produção é separada e não inclui valores em reais.
 
 Perfis de produção não recebem dados financeiros das rotas de pedidos, exceto a porcentagem paga. Ações sensíveis são validadas no servidor. O código individual não aparece nos relatórios. Uma falta/sobra recebe uma observação sem modificar o saldo; hipóteses ficam restritas à gerência.
