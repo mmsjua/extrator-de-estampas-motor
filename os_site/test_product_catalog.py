@@ -22,6 +22,14 @@ class ProductCatalogTests(unittest.TestCase):
         self.assertEqual(catalog["Camisas"]["size_groups"]["Babylook"], ADULT_SIZES)
         self.assertFalse(valid_size("Camisas", "Infantil", "GG"))
 
+    def test_product_lookup(self):
+        from product_catalog import category_for_product, size_groups_for_product
+        self.assertEqual(category_for_product("Calça"), "Calças")
+        self.assertEqual(size_groups_for_product("Calça")["Numeração"][0], "34")
+        self.assertEqual(size_groups_for_product("Calça")["Numeração"][-1], "60")
+        self.assertEqual(size_groups_for_product("Short")["Letras"][0], "P")
+        self.assertEqual(size_groups_for_product("Produto inexistente"), {})
+
     def test_catalog_is_independent_copy(self):
         first = default_catalog()
         first["Camisas"]["products"] = ("Alterado",)
