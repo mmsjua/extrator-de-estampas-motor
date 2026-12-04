@@ -629,7 +629,7 @@ function addPiece(piece = {}) {
     fields.dimensions.closest('label').hidden = !isPanel;
     fields.dimensions.closest('label').style.display = isPanel ? 'block' : 'none';
     const kind = fields.kind.value;
-    const sizes = kind === 'Camisa' || kind === 'Blusa' ? {{shirt_sizes|tojson}} : kind === 'Calça' ? {{pants_sizes|tojson}} : kind === 'Short' || kind === 'Bermuda' ? {{short_sizes|tojson}} : {{other_sizes|tojson}};
+    const sizes = ['Camisa','Blusa','Jaleco'].includes(kind) ? {{shirt_sizes|tojson}} : kind === 'Calça' ? {{pants_sizes|tojson}} : ['Short','Bermuda'].includes(kind) ? {{short_sizes|tojson}} : kind === 'Painel' ? [] : {{other_sizes|tojson}};
     const numberSizes = {{pants_sizes|tojson}};
     const childSizes = ['2','4','6','8','10','12','14','16'];
     const letterSizes = ['P','M','G','GG','XG','XGG','EX'];
