@@ -117,15 +117,28 @@ function cashForm(action,open){
 }
 async function cashPage(){
  const d=await api('caixas'),c=d.cash;
- return [heading(c?'Seu turno está aberto.':'Confira o troco para iniciar um turno.'),
-   grid(metric('Seu caixa',c?'Aberto':'Fechado'),metric('Troco inicial',brl(c?.initial)),metric('Dinheiro esperado',brl(c?.expected))),
-   row(button('Abrir caixa',()=>cashForm('open',d.open),!c),...(d.open.length?[
-      button('Sangria',()=>cashForm('withdraw',d.open)),button('Suprimento',()=>cashForm('supply',d.open)),button('Fechar caixa',()=>cashForm('close',d.open))
-   ]:[]),button('Receber por OS',()=>navigate('pedidos'))),
-   grid(...me.methods.map(m=>metric(m,brl(c?.totals[m])))),
+ const ownTurnAction=c
+   ? button('Receber por OS',()=>navigate('pedidos'),true)
+   : button('Abrir caixa',()=>cashForm('open',d.open),true);
+ return [
+   el('section',{class:'cash-register card'},
+     el('div',{class:'cash-balance'},
+       el('span',{class:c?'shift-status is-open':'shift-status'},c?'Caixa aberto':'Caixa fechado'),
+       c?el('div',{},el('small',{},'Dinheiro esperado na gaveta'),el('strong',{class:'cash-amount'},brl(c.expected)))
+        :el('h2',{},'Inicie seu turno'),
+       c?para('Troco inicial '+brl(c.initial)+' · Abertura '+fmt(c.started),'muted')
+        :para('Conte o dinheiro da gaveta e registre o troco de abertura.','muted')),
+     el('div',{class:'cash-controls'},ownTurnAction,
+       !c?button('Consultar pedidos',()=>navigate('pedidos')):null,
+       d.open.length?el('div',{class:'cash-secondary'},
+         button('Sangria',()=>cashForm('withdraw',d.open)),
+         button('Suprimento',()=>cashForm('supply',d.open)),
+         button('Fechar caixa',()=>cashForm('close',d.open))):null)),
+   c?section('Totais por forma de pagamento',grid(...me.methods.map(m=>metric(m,brl(c.totals[m]))))) : null,
    section('Movimentações do turno',cashMoves(c?.movements||[])),
    section('Caixas abertos na loja',table(['Operador','Abertura'],d.open.map(r=>[r.operator,fmt(r.started)])))];
 }
+
 async function clientPage(){
  const cs=await api('clientes');
  return [heading('Cadastre pelo telefone para manter o histórico e o crédito no mesmo cliente.',button('Novo cliente',()=>question('Novo cliente',[
@@ -266,34 +279,75 @@ function importOrder(){
 async function ordersPage(){
  if(!orderId){
    const os=await api('pedidos');
-   return [heading(me.finance?'Abra um pedido para acompanhar suas OS, pagamentos e etapas.':'Acompanhe as OS da sua loja e encaminhe para a próxima etapa.',me.finance?button('Novo pedido',()=>pricingForm('order','pedidos'),true):null,me.master?button('Importar OS de teste',importOrder):null),
-     section('Pedidos da loja',table(['Pedido','Cliente','OS vinculadas','Avisos de produção','Atendente','Abertura','Ação'],os.map(x=>[
-       x.source_ref?'OS '+x.source_ref+' · Cópia':String(x.serial).padStart(4,'0'),x.customer,x.count,[(x.extras?x.extras+' extra(s) em aberto':'') , (x.cancellations?x.cancellations+' cancelada(s)':'')].filter(Boolean).join(' · ')||'—',x.actor,fmt(x.created),button('Abrir',()=>{orderId=x.id;load()})
-     ])))];
+   const label=x=>x.source_ref?'OS '+x.source_ref:String(x.serial).padStart(4,'0');
+   const search=el('input',{type:'search',placeholder:'Número do pedido, OS ou cliente',id:'orderSearch'});
+   const results=el('div',{id:'orderResults'});
+   function renderOrders(){
+     const term=search.value.trim().toLocaleLowerCase('pt-BR');
+     const matches=os.filter(x=>(label(x)+' '+x.customer).toLocaleLowerCase('pt-BR').includes(term));
+     results.replaceChildren(table(['Pedido / OS','Cliente','OS vinculadas','Avisos de produção','Atendente','Abertura','Ação'],matches.map(x=>[
+       el('strong',{},label(x)),x.customer,x.count,
+       [x.extras?x.extras+' extra(s) em aberto':'',x.cancellations?x.cancellations+' cancelada(s)':''].filter(Boolean).join(' · ')||'—',
+       x.actor,fmt(x.created),button(x.source_ref?'Consultar OS':'Abrir pedido',()=>{orderId=x.id;load()})
+     ]),term?'Nenhum pedido encontrado para esta busca.':'Nenhum pedido cadastrado nesta loja.'));
+   }
+   search.addEventListener('input',renderOrders);
+   renderOrders();
+   return [el('section',{class:'card'},
+     el('div',{class:'heading order-tools'},
+       el('label',{for:'orderSearch'},'Buscar pedido',search),
+       row(me.master?button('Importar OS de teste',importOrder):null,
+           me.finance?button('Novo pedido',()=>pricingForm('order','pedidos'),true):null)),
+     results)];
+
  }
  const o=await api('pedidos/'+orderId);
  const serial=o.source_ref||String(o.serial).padStart(4,'0');
  
+ if(o.copied){
+   return [
+     el('div',{class:'heading'},button('Voltar aos pedidos',()=>{orderId=null;load()})),
+     o.parts.map(p=>el('section',{class:'card os-sheet'},
+       el('header',{class:'os-header'},
+         el('div',{},el('small',{},'Ordem de serviço'),el('h2',{},'OS '+serial)),
+         el('span',{class:'badge'},p.stage)),
+       el('dl',{class:'os-meta'},[
+         ['Cliente',o.client_data?.name||o.name],
+         ['Data do pedido',fmt((o.created||p.created||'').slice(0,10))],
+         ['Data de entrega',fmt(p.due)]
+       ].map(([label,value])=>el('div',{},el('dt',{},label),el('dd',{},value)))),
+       el('h3',{},'Peças e tamanhos'),
+       table(['Peça','Grade de tamanhos','Quantidade'],p.items.map(i=>[
+         el('strong',{},i.product),
+         el('div',{class:'size-list'},Object.entries(i.sizes).map(([size,count])=>
+           el('span',{class:'size-chip'},el('b',{},size),el('span',{},count)))),
+         i.quantity
+       ])),
+       el('footer',{class:'heading os-footer'},
+         para('Cópia de consulta · dados comerciais e arte indisponíveis.','muted'),
+         a('Imprimir ficha de produção','/documentos/producao/'+o.id+'?os='+p.id))))
+   ];
+ }
  const overview=heading('Pedido '+serial+' · '+(o.client_data?.name||o.name),button('Voltar',()=>{orderId=null;load()}),
-    ...(me.finance&&!o.copied?[button('Pedido extra',()=>pricingForm('extra','pedidos/'+o.id+'/extra'),true),a('Impressão interna','/documentos/interno/'+o.id),a('Via do cliente','/documentos/cliente/'+o.id)]:[]));
+    ...(me.finance?[button('Pedido extra',()=>pricingForm('extra','pedidos/'+o.id+'/extra'),true),a('Impressão interna','/documentos/interno/'+o.id),a('Via do cliente','/documentos/cliente/'+o.id)]:[]));
  const parts=o.parts.map(p=>{
    const st=el('span',{class:'badge'},p.stage);
    const node=section('OS '+serial+'-'+String(p.seq).padStart(2,'0'),row(st,para('Entrega: '+fmt(p.due),'muted')),
     p.artwork?a('Ver arte',p.artwork):para('Arte ainda não anexada.','muted'),
     table(['Peça','Tamanhos','Qtde.'],p.items.map(i=>[i.product,Object.entries(i.sizes).map(([k,v])=>k+': '+v).join(' · '),i.quantity])),
-    o.copied?para('Cópia de consulta: pagamentos reais não importados.','muted'):me.finance?para('Total '+brl(p.total)+' · Recebido '+brl(p.paid)+' · Falta '+brl(p.due_amount)):para('Pagamento: '+p.pct+'%'),
-    row(a('Imprimir produção','/documentos/producao/'+o.id+'?os='+p.id),!o.copied&&!['Cancelada','Entregue'].includes(p.stage)?nextStage(o,p):null,
-         me.finance&&!o.copied&&p.stage!=='Cancelada'?button('Receber',()=>paymentModal(o,p),true):null,
+    me.finance?para('Total '+brl(p.total)+' · Recebido '+brl(p.paid)+' · Falta '+brl(p.due_amount)):para('Pagamento: '+p.pct+'%'),
+    row(a('Imprimir produção','/documentos/producao/'+o.id+'?os='+p.id),!['Cancelada','Entregue'].includes(p.stage)?nextStage(o,p):null,
+         me.finance&&p.stage!=='Cancelada'?button('Receber',()=>paymentModal(o,p),true):null,
          me.finance&&p.paid>0?button('Devolução',()=>paymentModal(o,p,true)):null));
    if(p.stage==='Entregue'||p.stage==='Cancelada')node.classList.add('muted-panel');
    return node;
  });
- return [overview,me.finance&&!o.copied?grid(metric('Total',brl(o.total)),metric('Recebido',brl(o.paid)),metric('A receber',brl(o.balance))):null,
+ return [overview,me.finance?grid(metric('Total',brl(o.total)),metric('Recebido',brl(o.paid)),metric('A receber',brl(o.balance))):null,
    el('div',{class:'stack'},parts),
    me.finance&&o.pending_refunds?.length?section('Devoluções autorizadas, aguardando realização',table(['Valor','Forma','Motivo','Autorização','Ação'],o.pending_refunds.map(r=>[
      brl(r.amount),r.method,r.note,r.approver,button('Confirmar realização',()=>finishRefund(o,r),true)
    ]))):null,
-   me.finance&&!o.copied?section('Histórico de pagamentos',table(['Nº','Movimentação','Forma','Valor','Destino','Atendente','Data'],o.entries.map(e=>[
+   me.finance?section('Histórico de pagamentos',table(['Nº','Movimentação','Forma','Valor','Destino','Atendente','Data'],o.entries.map(e=>[
      e.id,types[e.kind]||e.kind,e.method,brl(e.amount)+(e.credit>0?' · crédito '+brl(e.credit):''),e.destination_label||'—',e.actor,fmt(e.created)
    ]))):null];
 }
@@ -359,7 +413,7 @@ async function settingsPage(){
       number('deposit','Entrada mínima para iniciar produção (%)',{required:true,min:0,max:100,value:me.settings.deposit})
     ],async d=>{const r=await api('config',d);me=await api('inicio');return r})))];
 }
-const pages={caixas:['Caixa',cashPage],pedidos:['Pedidos e produção',ordersPage],orcamentos:['Orçamentos',quotesPage],clientes:['Clientes e créditos',clientPage],
+const pages={caixas:['Frente de caixa',cashPage],pedidos:['Pedidos e OS',ordersPage],orcamentos:['Orçamentos',quotesPage],clientes:['Clientes e créditos',clientPage],
  catalogo:['Preços e catálogo',catalogPage],contas:['Contas e maquininhas',accountsPage],relatorios:['Relatórios',reportsPage],auditoria:['Auditoria',auditPage],config:['Administração',settingsPage]};
 q('theme').addEventListener('click',()=>{
  const next=document.documentElement.dataset.theme==='light'?'dark':'light';
