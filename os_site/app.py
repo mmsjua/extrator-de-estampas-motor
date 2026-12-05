@@ -906,7 +906,7 @@ ORDER_FORM_FIELDS={
  'sleeve':('Mangas',SLEEVES,30),
  'size':('Tamanhos das outras peças',SHORT_SIZES,40),
  'shirt_size':('Tamanhos das camisas',SHIRT_SIZE_OPTIONS,16),
- 'method':('Formas de pagamento',('Pix','Dinheiro','Cartão'),30),
+ 'method':('Formas de pagamento',('Pix','Dinheiro','Cartão de crédito','Cartão de débito'),30),
  'fabric':('Tecidos',(),80),
 }
 
@@ -935,7 +935,8 @@ def order_form_options(previous=(),method=None):
   sizes=options[size_field(piece['kind'])]
   for size in piece['quantities']:
    if size not in sizes:sizes.append(size)
- if method and method not in options['method']:options['method'].append(method)
+ options['method']=[m for m in options['method'] if m.strip().casefold() not in ('cartão','cartao')]
+ if method and method not in options['method'] and method.strip().casefold() not in ('cartão','cartao'):options['method'].append(method)
  return options
 
 def ordered_sizes(quantities):
