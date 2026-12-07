@@ -1266,8 +1266,25 @@ def detail(id):
  html,body{margin:0!important;padding:0!important;height:auto!important;min-height:0!important}
  main{display:block!important;margin:0!important;padding:0!important;border:0!important;border-radius:0!important;min-height:0!important;height:auto!important;max-width:none!important}
  .os-sheet,.os-sheet.os-print-expand,.os-sheet.os-with-values.os-print-expand{display:flex;flex-direction:column;width:194mm;min-height:0;max-width:none;margin:0;box-sizing:border-box;break-inside:avoid}
- .os-sheet .os-notes-section{flex:1 0 auto;display:flex;flex-direction:column}
- .os-sheet .os-notes{flex:1}
+ .os-sheet,.os-sheet.os-print-expand{font-size:14px;line-height:1.25}
+ .os-sheet .os-top h1{font-size:29px}
+ .os-sheet .os-number p{font-size:20px}
+ .os-sheet .os-field{font-size:14px;padding:6px 8px}
+ .os-sheet .os-bar{font-size:13px}
+ .os-sheet .os-piece-sizes{font-size:19px}
+ .os-sheet .os-piece-total{font-size:17px}
+ .os-sheet .os-quantity-summary{font-size:15px}
+ .os-sheet .os-model figcaption{font-size:17px!important}
+ .os-sheet .os-notes-section{flex:0 0 auto;display:block}
+ .os-sheet .os-notes{flex:none;min-height:9mm;font-size:13px}
+ .os-sheet .os-art-section{display:flex;flex-direction:column;flex:1 0 auto}
+ .os-sheet .os-gallery,.os-sheet.os-print-expand .os-gallery{flex:1 0 auto;grid-auto-rows:1fr;grid-template-rows:none}
+ .os-sheet .os-model{display:flex;flex-direction:column}
+ .os-sheet .os-model-image{position:relative;flex:1 0 auto;min-height:42mm}
+ .os-sheet .os-model img{position:absolute;inset:0;width:100%;height:100%}
+ .os-sheet .os-gallery.os-single .os-model-image{min-height:65mm}
+ .os-sheet .os-art-section:has(.os-no-art){flex:0 0 auto}
+ .os-sheet .os-section:last-child{margin-top:auto;padding-top:8px}
 }
 </style>
 <div class="os-sheet{% if print_expand %} os-print-expand{% endif %}">
@@ -1313,9 +1330,17 @@ function fitOSPrint(){
  sheet.style.minHeight='0';
  sheet.style.width=w+'px';
  const natural=Math.max(sheet.scrollHeight,sheet.getBoundingClientRect().height);
- const scale=Math.min(1,(h-2)/Math.max(1,natural));
+ const scale=Math.min(1,(h-4)/Math.max(1,natural));
  sheet.style.zoom=String(scale);
- sheet.style.minHeight=((h-2)/scale)+'px';
+ sheet.style.width=(w/scale)+'px';
+ sheet.style.minHeight=((h-4)/scale)+'px';
+ const actual=sheet.getBoundingClientRect().height;
+ if(actual>h-2){
+  const adjusted=scale*(h-4)/actual;
+  sheet.style.zoom=String(adjusted);
+  sheet.style.width=(w/adjusted)+'px';
+  sheet.style.minHeight=((h-4)/adjusted)+'px';
+ }
 }
 async function printOS(withValues){
  const sheet=document.querySelector('.os-sheet');
