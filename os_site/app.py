@@ -135,6 +135,48 @@ tr:hover td{background:#314332}
 }
 </style><header><b>OS DSTAK</b>{% if me %}<nav><a href="/">Pedidos</a><a href="/new">Nova OS</a><a href="/search">Pesquisar</a><a href="/finance">Balanço</a><a href="/reports">Relatórios</a><a href="/stores">Outras Lojas</a>{% if me.role=='admin' %}<a href="/admin">Administração</a>{% endif %}<a href="/logout">Sair</a></nav>{% endif %}</header><main><h2>{{title}}</h2>'''+body+'</main></html>'
  return render_template_string(html,title=title,me=me(),csrf=session['csrf'],**ctx)
+
+# Interface mobile isolada: não modifica as rotas de desktop.
+@app.route('/mobile')
+def mobile_home():
+ orders=visible_orders().order_by(Order.id.desc()).limit(12).all()
+ store=db.session.get(Store,selected_store()) if selected_store() else None
+ return page('DSTAK no celular','''<style>
+@media screen {
+body{background:#0b1511;color:#f2fff5}
+header{background:#10251b;padding:14px 18px}
+header nav{display:none}
+main{margin:0 auto;padding:18px 16px 100px;background:#0b1511;border:0;box-shadow:none;max-width:640px}
+main>h2:first-child{color:#f3fff6;font-size:24px}
+.mobile-welcome{color:#a9c8b5;margin-bottom:18px}
+.mobile-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.mobile-tile{display:flex;flex-direction:column;justify-content:center;min-height:112px;padding:18px 14px;border-radius:17px;background:#183628;color:white;text-decoration:none;font-size:17px;font-weight:700}
+.mobile-tile span{font-size:27px;margin-bottom:9px}
+.mobile-tile.primary{background:#23a75b;color:#06190d}
+.mobile-list{margin-top:24px}
+.mobile-list h3{color:#fff}
+.mobile-order{display:flex;justify-content:space-between;gap:12px;background:#14271d;padding:15px;border-radius:12px;margin-bottom:9px;color:#fff;text-decoration:none}
+.mobile-order small{color:#a6c7b0}
+.mobile-bottom{position:fixed;bottom:0;left:0;right:0;background:#10251b;display:flex;justify-content:space-around;padding:12px 4px max(12px,env(safe-area-inset-bottom));z-index:50;border-top:1px solid #305641}
+.mobile-bottom a{color:#d6ffe1;text-decoration:none;font-size:13px;text-align:center;min-width:65px}
+}
+@media print{.mobile-bottom{display:none}}
+</style>
+<p class="mobile-welcome">Loja: <strong>{{store_name}}</strong></p>
+<div class="mobile-grid">
+<a class="mobile-tile primary" href="/new"><span>＋</span>Nova OS</a>
+<a class="mobile-tile" href="/"><span>📋</span>Pedidos</a>
+<a class="mobile-tile" href="/search"><span>🔎</span>Pesquisar</a>
+<a class="mobile-tile" href="/stores"><span>🏬</span>Trocar loja</a>
+<a class="mobile-tile" href="/reports"><span>📊</span>Relatórios</a>
+{% if me.role=='admin' %}<a class="mobile-tile" href="/admin"><span>⚙️</span>Administração</a>{% endif %}
+</div>
+<section class="mobile-list"><h3>Últimos pedidos</h3>
+{% for o in orders %}<a class="mobile-order" href="/os/{{o.id}}"><span><b>OS {{'%06d'|format(o.id)}}</b><br><small>{{o.client}}</small></span><small>{{pct(o)}}% pago</small></a>{% else %}<p>Nenhum pedido nesta loja.</p>{% endfor %}
+</section>
+<nav class="mobile-bottom"><a href="/mobile">⌂<br>Início</a><a href="/new">＋<br>Nova OS</a><a href="/search">⌕<br>Buscar</a><a href="/stores">▦<br>Lojas</a></nav>
+''',orders=orders,pct=pct,store_name=store.name if store else 'Sem loja')
+
 @app.route('/health')
 def health():return {'ok':True}
 @app.route('/setup',methods=['GET','POST'])
