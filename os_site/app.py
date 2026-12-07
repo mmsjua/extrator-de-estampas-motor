@@ -569,7 +569,7 @@ FORM='''<form id="order-form" method="post" enctype="multipart/form-data"><input
 <p>Adicione uma peça para cada modelo e preencha as quantidades pedidas.</p>
 <div id="pieces"></div>
 <button type="button" id="add-piece">+ Adicionar peça</button>
-<input type="hidden" name="pieces" id="pieces-data">
+<input type="hidden" name="pieces" id="pieces-data" value="{{pieces|tojson|forceescape}}">
 </section>
 <datalist id="fabric-options">{% for value in fabrics %}<option value="{{value}}"></option>{% endfor %}</datalist><template id="piece-template"><fieldset style="margin:12px 0;padding:12px;border:1px solid #648b4a;border-radius:8px">
 <legend></legend><div class="grid">
@@ -597,7 +597,7 @@ FORM='''<form id="order-form" method="post" enctype="multipart/form-data"><input
 <p id="art-empty">Nenhum modelo anexado.</p>
 </div>
 <p id="art-feedback" role="status" aria-live="polite"></p>
-<input type="hidden" name="art_models" id="art-models">
+<input type="hidden" name="art_models" id="art-models" value="{{art_models|tojson|forceescape}}">
 <template id="art-template"><div style="padding:10px;border:1px solid #4a6049;border-radius:8px">
 <img alt="" style="display:block;width:100%;height:190px;object-fit:contain;background:#f7faf4;border-radius:5px">
 <label style="font-size:16px;font-weight:800">NOME DO MODELO<input style="font-size:18px;font-weight:750;min-height:50px" maxlength="80" placeholder="Ex.: Gola careca — frente"></label>
@@ -825,8 +825,8 @@ for (const group of document.querySelectorAll('[data-payments]')) {
    if(['pieces','art_models','pay_amount','pay_method'].includes(k))continue;
    const el=form.elements.namedItem(k);if(el && 'value' in el)el.value=v[0]||'';
   }
-  try{if(restored.art_models){artModels.splice(0,artModels.length,...JSON.parse(restored.art_models[0]));renderArtModels();}
-  if(restored.pieces){piecesList.replaceChildren();JSON.parse(restored.pieces[0]).forEach(addPiece);}
+  try{if(restored.art_models?.[0]){const recovered=JSON.parse(restored.art_models[0]);if(Array.isArray(recovered)){artModels.splice(0,artModels.length,...recovered);renderArtModels();}}
+  if(restored.pieces?.[0]){const recovered=JSON.parse(restored.pieces[0]);if(Array.isArray(recovered)&&recovered.length){piecesList.replaceChildren();recovered.forEach(addPiece);}}
   if(restored.pay_amount){const group=form.querySelector('[data-payments]'), rows=group.querySelector('[data-payment-rows]');rows.replaceChildren();restored.pay_amount.forEach((v,i)=>{group.querySelector('[data-add-payment]').click();const row=rows.lastElementChild;row.querySelector('input').value=v;row.querySelector('select').value=restored.pay_method[i]||'';});}
   }catch(e){err.textContent='Parte do rascunho não pôde ser recuperada.';}
  }
@@ -834,7 +834,7 @@ for (const group of document.querySelectorAll('[data-payments]')) {
  function collect(){
   document.getElementById('pieces-data').value=JSON.stringify([...piecesList.children].map(row=>({...Object.fromEntries([...row.querySelectorAll('[data-field]:enabled')].map(el=>[el.dataset.field,el.value])),quantities:Object.fromEntries([...row.querySelectorAll('[data-size]:enabled')].filter(el=>Number(el.value)>0).map(el=>[el.dataset.size,Number(el.value)]))})));
   document.getElementById('art-models').value=JSON.stringify(artModels);
-  const data=new FormData(form);data.set('draft_order',orderId);
+  const data=new FormData(form);data.set('pieces',document.getElementById('pieces-data').value);data.set('art_models',document.getElementById('art-models').value);data.set('draft_order',orderId);
   const payload={};for(const [k,v] of data){if(typeof v==='string'&&!['csrf','draft_id','draft_order'].includes(k))(payload[k]??=[]).push(v);}
   return {data,payload};
  }
@@ -1089,7 +1089,10 @@ def save(o):
  if o.id is not None:
   for method in payment_breakdown(o):
    if method not in options['method']:options['method'].append(method)
- pieces=submitted_pieces(f.get('pieces'),options)
+ raw_pieces=f.get('pieces')
+ if not raw_pieces or not raw_pieces.strip():
+  abort(400,description='As peças não foram carregadas corretamente. Abra o rascunho novamente e confira as peças antes de salvar.')
+ pieces=submitted_pieces(raw_pieces,options)
  entries=payment_entries(f,options['method'])
  if entries and not can('pay'):abort(403)
  if o.id is not None and can('pay'):
