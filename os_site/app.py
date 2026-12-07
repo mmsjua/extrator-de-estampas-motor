@@ -133,7 +133,7 @@ tr:hover td{background:#314332}
 .os-sheet .os-bar{background:#8198a4;color:white}
 .os-sheet .os-field,.os-sheet .os-choices,.os-sheet .os-sizes,.os-sheet .os-notes{color:#273849}
 }
-</style><header><b>OS DSTAK</b>{% if me %}<nav><a href="/">Pedidos</a><a href="/new">Nova OS</a><a href="/search">Pesquisar</a><a href="/finance">Balanço</a><a href="/reports">Relatórios</a><a href="/stores">Outras Lojas</a>{% if me.role=='admin' %}<a href="/admin">Administração</a>{% endif %}<a href="/logout">Sair</a></nav>{% endif %}</header><main><h2>{{title}}</h2>'''+body+'</main><style>
+</style><header><b>OS DSTAK</b>{% if me %}<nav><a href="/">Pedidos</a><a href="/new">Nova OS</a><a href="/search">Pesquisar</a><a href="/finance">Balanço</a><a href="/reports">Relatórios</a><a href="/stores">Outras Lojas</a>{% if me.role=='admin' %}<a href="/admin">Administração</a>{% endif %}<a href="/logout">Sair</a></nav>{% endif %}</header><main><h2>{{title}}</h2>'''+body+'''</main><style>
 @media screen and (max-width:650px){
 body{font-size:16px}
 header{padding:12px 14px}
@@ -148,7 +148,7 @@ table{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}
 .art{height:240px}
 form .grid{grid-template-columns:1fr}
 }
-</style></html>'
+</style></html>'''
  return render_template_string(html,title=title,me=me(),csrf=session['csrf'],**ctx)
 
 # Interface mobile isolada: não modifica as rotas de desktop.
