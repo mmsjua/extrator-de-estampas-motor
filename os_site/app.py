@@ -57,7 +57,37 @@ def protect():
  if request.method=='POST' and request.form.get('csrf')!=session['csrf']:abort(403)
  if request.endpoint not in ('setup','login','health','forgot_password','reset_password') and not me():return redirect('/login')
 def page(title,body,**ctx):
- html='''<!doctype html><html lang="pt-br"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{title}}</title><style>body{font:15px Arial;margin:0;background:#f2f5fa;color:#20314b}header{background:#203e68;color:white;padding:18px}nav{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}nav a{color:white;margin-right:6px;display:inline-block;padding:6px 3px}nav a[href='/stores']{background:#fff;color:#203e68;border-radius:6px;padding:7px 12px;font-weight:bold}main{max-width:900px;margin:20px auto;background:white;padding:22px;border-radius:10px}input,textarea,select{padding:10px;border:1px solid #aab9c9;border-radius:5px;max-width:100%;box-sizing:border-box}label{display:block;margin:10px 0}button{padding:10px 20px;background:#145bb2;color:white;border:0;border-radius:5px;cursor:pointer}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px} .art{height:340px;border:2px dashed #9caac0;display:flex;justify-content:center;align-items:center;overflow:hidden}.art img{max-width:100%;max-height:100%;object-fit:contain}table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px solid #ddd;text-align:left}@media(max-width:650px){.grid{grid-template-columns:1fr}}@media print{header,.no-print{display:none}main{margin:0;padding:0;max-width:none;border:0}h2{margin:2mm 0;font-size:16px}p{margin:2mm 0;font-size:11px}.art{height:105mm;break-inside:avoid} .art img{max-width:100%;max-height:100%;object-fit:contain}@page{size:A4 portrait;margin:9mm}}/* Visual renovado: somente telas, sem alterar OS impressa */
+ html='''<!doctype html><html lang="pt-br"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{title}}</title><style>
+@media screen{
+body.dstak-app{background:#050807!important;color:#f7fff9!important;font-family:system-ui,-apple-system,Arial,sans-serif!important}
+body.dstak-app header{display:none!important}
+body.dstak-app main{background:transparent!important;box-shadow:none!important;border:0!important;max-width:620px!important;margin:0 auto!important;padding:22px 20px 95px!important;color:#fff!important}
+body.dstak-app main>h2:first-child{font-size:25px!important;color:#fff!important;border:0!important;margin:4px 0 20px!important;padding:0!important}
+body.dstak-app label{color:#f3fff6!important;font-size:14px!important;font-weight:700!important;margin:17px 0!important}
+body.dstak-app input,body.dstak-app select,body.dstak-app textarea{display:block!important;width:100%!important;background:linear-gradient(135deg,#151a19,#242a2b)!important;color:#fff!important;border:1px solid #5c6665!important;border-radius:12px!important;min-height:56px!important;padding:15px!important;margin-top:8px!important;font-size:16px!important}
+body.dstak-app input:focus,body.dstak-app select:focus,body.dstak-app textarea:focus{outline:2px solid #13d93f!important;outline-offset:1px!important}
+body.dstak-app button,body.dstak-app .mobile-cta{background:#05d83d!important;color:#fff!important;font-size:18px!important;font-weight:800!important;border:0!important;border-radius:14px!important;min-height:57px!important;box-shadow:none!important}
+body.dstak-app a{color:#20ed57}
+body.dstak-app .mobile-auth{min-height:calc(100dvh - 120px);display:flex;flex-direction:column;justify-content:center}
+body.dstak-app .mobile-brand{position:relative;text-align:center;padding:40px 12px 35px;margin-bottom:18px}
+body.dstak-app .mobile-brand:before{content:"";position:absolute;top:0;left:-30px;width:85%;height:3px;background:#08e643;transform:rotate(-17deg);border-radius:100%}
+body.dstak-app .mobile-brand strong{display:block;font-size:clamp(49px,13vw,77px);font-weight:950;font-style:italic;letter-spacing:-4px;line-height:1}
+body.dstak-app .mobile-brand strong:after{content:"";display:block;width:60%;height:9px;background:#06d942;border-radius:100% 10% 100% 20%;margin:4px auto 0;transform:rotate(-6deg)}
+body.dstak-app .mobile-brand span{display:block;font-size:21px;font-weight:750;letter-spacing:4px;margin-top:14px}
+body.dstak-app .mobile-help{text-align:center;color:#b9c5bc;font-size:13px;margin:26px 0}
+body.dstak-app .mobile-nav{position:fixed;bottom:0;left:0;right:0;background:#101314;border-top:1px solid #242b28;display:flex;justify-content:space-around;padding:12px 0 max(12px,env(safe-area-inset-bottom));z-index:100}
+body.dstak-app .mobile-nav a{color:#e8eee9;text-decoration:none;text-align:center;font-size:11px;min-width:57px}
+body.dstak-app .mobile-nav a b{display:block;font-size:22px;line-height:1.3;color:#0ee547}
+body.dstak-app .mobile-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:12px!important}
+body.dstak-app .mobile-tile{background:linear-gradient(140deg,#1d2228,#12161b)!important;border:1px solid #303940!important;border-radius:17px!important;min-height:126px!important;text-align:center;align-items:center;padding:16px 8px!important;color:white!important}
+body.dstak-app .mobile-tile.primary{background:linear-gradient(140deg,#00b832,#08e343)!important;border-color:#11ea4c!important}
+body.dstak-app .mobile-tile span{font-size:32px!important}
+body.dstak-app .mobile-order{background:#181c21!important;border:1px solid #2c3338!important}
+body.dstak-app .mobile-welcome{color:#aebbb2!important}
+body.dstak-app .art{background:#161d1b!important}
+@media print{body.dstak-app .mobile-nav{display:none!important}}
+}
+</style><style>body{font:15px Arial;margin:0;background:#f2f5fa;color:#20314b}header{background:#203e68;color:white;padding:18px}nav{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}nav a{color:white;margin-right:6px;display:inline-block;padding:6px 3px}nav a[href='/stores']{background:#fff;color:#203e68;border-radius:6px;padding:7px 12px;font-weight:bold}main{max-width:900px;margin:20px auto;background:white;padding:22px;border-radius:10px}input,textarea,select{padding:10px;border:1px solid #aab9c9;border-radius:5px;max-width:100%;box-sizing:border-box}label{display:block;margin:10px 0}button{padding:10px 20px;background:#145bb2;color:white;border:0;border-radius:5px;cursor:pointer}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px} .art{height:340px;border:2px dashed #9caac0;display:flex;justify-content:center;align-items:center;overflow:hidden}.art img{max-width:100%;max-height:100%;object-fit:contain}table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px solid #ddd;text-align:left}@media(max-width:650px){.grid{grid-template-columns:1fr}}@media print{header,.no-print{display:none}main{margin:0;padding:0;max-width:none;border:0}h2{margin:2mm 0;font-size:16px}p{margin:2mm 0;font-size:11px}.art{height:105mm;break-inside:avoid} .art img{max-width:100%;max-height:100%;object-fit:contain}@page{size:A4 portrait;margin:9mm}}/* Visual renovado: somente telas, sem alterar OS impressa */
 @media screen {
 :root{font-synthesis:none}
 *{box-sizing:border-box}
@@ -133,7 +163,7 @@ tr:hover td{background:#314332}
 .os-sheet .os-bar{background:#8198a4;color:white}
 .os-sheet .os-field,.os-sheet .os-choices,.os-sheet .os-sizes,.os-sheet .os-notes{color:#273849}
 }
-</style><header><b>OS DSTAK</b>{% if me %}<nav><a href="/">Pedidos</a><a href="/new">Nova OS</a><a href="/search">Pesquisar</a><a href="/finance">Balanço</a><a href="/reports">Relatórios</a><a href="/stores">Outras Lojas</a>{% if me.role=='admin' %}<a href="/admin">Administração</a>{% endif %}<a href="/logout">Sair</a></nav>{% endif %}</header><main><h2>{{title}}</h2>'''+body+'''</main><style>
+</style><header><b>OS DSTAK</b>{% if me %}<nav><a href="/">Pedidos</a><a href="/new">Nova OS</a><a href="/search">Pesquisar</a><a href="/finance">Balanço</a><a href="/reports">Relatórios</a><a href="/stores">Outras Lojas</a>{% if me.role=='admin' %}<a href="/admin">Administração</a>{% endif %}<a href="/logout">Sair</a></nav>{% endif %}</header><main><h2>{{title}}</h2>'''+body+'''</main>{% if mobile_ui and me %}<nav class="mobile-nav"><a href="/mobile"><b>⌂</b>Início</a><a href="/"><b>☷</b>Pedidos</a><a href="/new"><b>⊕</b>Nova OS</a><a href="/reports"><b>▥</b>Relatórios</a><a href="/stores"><b>♙</b>Lojas</a></nav>{% endif %}<style>
 @media screen and (max-width:650px){
 body{font-size:16px}
 header{padding:12px 14px}
@@ -149,7 +179,8 @@ table{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}
 form .grid{grid-template-columns:1fr}
 }
 </style></html>'''
- return render_template_string(html,title=title,me=me(),csrf=session['csrf'],**ctx)
+ html=html.replace('<body>', '<body class="dstak-app">') if request.path in ('/setup','/login','/mobile','/new','/stores') else html
+ return render_template_string(html,title=title,me=me(),mobile_ui=request.path in ('/mobile','/new','/stores'),csrf=session['csrf'],**ctx)
 
 # Interface mobile isolada: não modifica as rotas de desktop.
 @app.route('/mobile')
@@ -200,14 +231,18 @@ def setup():
  if request.method=='POST':
   if len(request.form.get('password',''))<3:return 'Senha mínima de 3 caracteres',400
   s=Store(name=request.form['store']);db.session.add(s);db.session.flush();db.session.add(User(name=request.form['name'],password=generate_password_hash(request.form['password']),store_id=s.id,role='admin'));db.session.commit();return redirect('/login')
- return page('Configurar primeira loja','''<form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><label>Loja<input name="store" required></label><label>Usuário administrador<input name="name" required></label><label>Senha (mínimo 3 caracteres)<input name="password" type="password" minlength="3" required></label><button>Criar</button></form>''')
+ return page('Primeiro acesso','''<section class="mobile-auth"><div class="mobile-brand"><strong>DSTAK</strong><span>OS MOBILE</span></div><h2 style="text-align:center;color:#fff">Configurar primeira loja</h2><p class="mobile-help">Crie o acesso inicial somente para este ambiente de testes.</p><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><label>Loja<input name="store" placeholder="Nome da loja" required></label><label>Usuário administrador<input name="name" placeholder="Nome de usuário" autocomplete="username" required></label><label>Senha<input name="password" type="password" minlength="3" placeholder="Crie uma senha exclusiva" autocomplete="new-password" required></label><button style="width:100%;margin-top:20px">Criar acesso</button></form><p class="mobile-help">Acesso ao sistema de Ordens de Serviço</p></section>''')
+def allowed_login_store(u, raw_store):
+ try: sid=int(raw_store)
+ except (ValueError,TypeError): return False
+ return bool(db.session.get(Store,sid) and (u.role=='admin' or (u.store_id==sid and not UserStoreBlock.query.filter_by(user_id=u.id,store_id=sid).first())))
 @app.route('/login',methods=['GET','POST'])
 def login():
  if not User.query.first():return redirect('/setup')
  if request.method=='POST':
   u=User.query.filter_by(name=request.form.get('name')).first()
-  if u and check_password_hash(u.password,request.form.get('password','')):session.clear();session['uid']=u.id;return redirect('/')
- return page('Login — OS DSTAK','''<section class="login-panel" style="max-width:440px;margin:0 auto;padding:14px 0 22px"><p style="color:#58718c;margin-top:0">Entre com seu usuário e senha para acessar as ordens de serviço.</p><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><label>Usuário<input name="name" autocomplete="username" placeholder="Digite seu usuário" required autofocus></label><label>Senha<input type="password" name="password" autocomplete="current-password" placeholder="Digite sua senha" required></label><button type="submit" style="width:100%;margin-top:12px">Entrar no sistema</button></form><p><a href="/forgot-password">Esqueci minha senha</a></p><p style="font-size:13px;color:#61748a;margin-top:22px">Ainda não tem acesso? Solicite ao administrador o cadastro do seu usuário e senha. O cadastro fica em <b>Administração → Login de filial</b>.</p></section>''')
+  if u and check_password_hash(u.password,request.form.get('password','')) and allowed_login_store(u,request.form.get('store')):session.clear();session['uid']=u.id;session['active_store']=int(request.form.get('store',u.store_id));return redirect('/mobile')
+ return page('Acessar DSTAK','''<section class="mobile-auth"><div class="mobile-brand"><strong>DSTAK</strong><span>OS MOBILE</span></div><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><label>Loja<select name="store" required>{% for store in stores %}<option value="{{store.id}}">{{store.name}}</option>{% endfor %}</select></label><label>Usuário<input name="name" autocomplete="username" placeholder="Usuário" required></label><label>Senha<input type="password" name="password" autocomplete="current-password" placeholder="Senha" required></label><button type="submit" style="width:100%;margin-top:24px">➜ Entrar</button></form><p class="mobile-help"><a href="/forgot-password">Esqueci minha senha</a></p><p class="mobile-help">Acesso ao sistema de Ordens de Serviço</p></section>''',stores=Store.query.order_by(Store.name).all())
 @app.route('/forgot-password',methods=['GET','POST'])
 def forgot_password():
  import secrets,hashlib,smtplib
