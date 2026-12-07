@@ -1,0 +1,12 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'br.com.dstak.osmobile'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'br.com.dstak.osmobile.teste'
+        minSdk 23
+        targetSdk 28
+        versionCode 1
+        versionName '0.1-teste'
+    }
+}
