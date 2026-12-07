@@ -5,6 +5,7 @@ from urllib.parse import urlencode
 from os_export import make_order_pdf,make_order_jpeg
 from decimal import Decimal, InvalidOperation
 from werkzeug.exceptions import HTTPException
+from werkzeug.datastructures import ImmutableMultiDict
 from flask import jsonify, url_for, Flask,request,redirect,session,render_template_string,abort,flash,get_flashed_messages,Response,send_file
 from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy.orm import load_only
@@ -1028,7 +1029,19 @@ def draft_store(key,order_id,payload):
 def drafts():
  if not (can('new') or can('edit')):abort(403)
  rows=OrderDraft.query.filter_by(user_id=me().id,store_id=selected_store(),saved_order_id=None).order_by(OrderDraft.updated.desc()).all()
- return page('Pedidos','''<style>.draft-tabs{display:flex;gap:8px;flex-wrap:wrap;padding:10px;border:1px solid #40543a;border-radius:10px;background:#162117}.draft-tabs a{padding:10px;color:#dcebd6;text-decoration:none;font-weight:bold}.draft-tabs a[aria-current]{background:#344a31;border-radius:7px}</style><p>Loja atual: <strong>{{store.name if store else 'Sem acesso'}}</strong></p><nav class="draft-tabs"><a href="/">Em aberto</a><a href="/?view=completed">Finalizados</a><a href="/rascunhos" aria-current="page">Rascunhos ({{rows|length}})</a><a href="/?view=deleted">Lixeira</a></nav><p>Pedidos ainda não salvos definitivamente.</p>{% for d in rows %}<div style="padding:12px;border-bottom:1px solid #648b4a"><b>{{(d.payload.get('client') or ['Cliente não informado'])[0] or 'Cliente não informado'}}</b> · {{d.updated.strftime('%d/%m %H:%M')}} UTC <a href="{{('/os/'+d.order_id|string+'/edit') if d.order_id else '/new'}}?draft={{d.id}}">Continuar</a><form method="post" action="/rascunhos/{{d.id}}/excluir" style="display:inline" onsubmit="return confirm('Excluir este rascunho?')"><input type="hidden" name="csrf" value="{{csrf}}"><button>Excluir</button></form></div>{% else %}<p>Nenhum rascunho salvo no servidor.</p>{% endfor %}''',rows=rows,store=db.session.get(Store,selected_store()) if selected_store() else None)
+ return page('Pedidos','''<style>.draft-tabs{display:flex;gap:8px;flex-wrap:wrap;padding:10px;border:1px solid #40543a;border-radius:10px;background:#162117}.draft-tabs a{padding:10px;color:#dcebd6;text-decoration:none;font-weight:bold}.draft-tabs a[aria-current]{background:#344a31;border-radius:7px}</style><p>Loja atual: <strong>{{store.name if store else 'Sem acesso'}}</strong></p><nav class="draft-tabs"><a href="/">Em aberto</a><a href="/?view=completed">Finalizados</a><a href="/rascunhos" aria-current="page">Rascunhos ({{rows|length}})</a><a href="/?view=deleted">Lixeira</a></nav><p>Pedidos ainda não salvos definitivamente.</p>{% for d in rows %}<div style="padding:12px;border-bottom:1px solid #648b4a"><b>{{(d.payload.get('client') or ['Cliente não informado'])[0] or 'Cliente não informado'}}</b> · {{d.updated.strftime('%d/%m %H:%M')}} UTC <a href="{{('/os/'+d.order_id|string+'/edit') if d.order_id else '/new'}}?draft={{d.id}}">Continuar</a>{% if can('finish') and can('edit' if d.order_id else 'new') %}<form method="post" action="/rascunhos/{{d.id}}/fechar" style="display:inline"><input type="hidden" name="csrf" value="{{csrf}}"><button type="submit" style="background:#397c26;color:white">Fechar pedido</button></form>{% endif %}<form method="post" action="/rascunhos/{{d.id}}/excluir" style="display:inline" onsubmit="return confirm('Excluir este rascunho?')"><input type="hidden" name="csrf" value="{{csrf}}"><button>Excluir</button></form></div>{% else %}<p>Nenhum rascunho salvo no servidor.</p>{% endfor %}''',rows=rows,store=db.session.get(Store,selected_store()) if selected_store() else None)
+
+@app.route('/rascunhos/<key>/fechar',methods=['POST'])
+def close_draft(key):
+ if not can('finish') or selected_store() is None:abort(403)
+ d=OrderDraft.query.filter_by(id=key,user_id=me().id,store_id=selected_store()).first_or_404()
+ if not can('edit' if d.order_id else 'new'):abort(403)
+ if d.saved_order_id:return redirect('/?view=completed',code=303)
+ o=order_query().filter_by(id=d.order_id,store_id=selected_store()).first_or_404() if d.order_id else None
+ if o and not access(o):abort(403)
+ payload=[(k,v) for k,values in d.payload.items() if k not in ('csrf','draft_id','draft_order') for v in values]
+ request.form=ImmutableMultiDict(payload+[('csrf',session['csrf']),('draft_id',key)])
+ return commit_draft_order(o,complete=True)
 
 @app.route('/rascunhos/<key>/excluir',methods=['POST'])
 def discard_draft(key):
@@ -1109,7 +1122,7 @@ def save(o):
  if stage in MATERIAL_STAGES:db.session.merge(OrderLocation(order_id=o.id,stage=stage))
  elif stage not in (None,'Não informado'):abort(400)
  record_payments(o.id,entries)
-def commit_draft_order(o):
+def commit_draft_order(o,complete=False):
  key=request.form.get('draft_id') or str(uuid.uuid4())
  oid=o.id if o else None
  payload={k:v for k,v in request.form.lists() if k not in ('csrf','draft_id','draft_order')}
@@ -1125,9 +1138,11 @@ def commit_draft_order(o):
   else:
    o=Order(store_id=selected_store());db.session.add(o)
   save(o);db.session.flush()
+  if complete and not db.session.get(OrderCompletion,o.id):
+   db.session.add(OrderCompletion(order_id=o.id))
   d.saved_order_id=o.id;d.payload={}
   db.session.commit()
-  return redirect('/os/'+str(o.id),code=303)
+  return redirect('/?view=completed' if complete else '/os/'+str(o.id),code=303)
  except Exception as exc:
   db.session.rollback()
   app.logger.exception('Falha ao salvar OS; rascunho preservado')
