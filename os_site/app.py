@@ -611,7 +611,7 @@ FORM='''<form id="order-form" method="post" enctype="multipart/form-data"><input
 <button type="button" data-remove-payment style="grid-column:1/-1;justify-self:start;display:inline-block!important;width:fit-content!important;min-width:0!important;max-width:100%!important;padding:10px 16px!important;margin:0!important">Remover forma</button>
 </div></template>
 <button type="button" data-add-payment style="display:inline-block;width:auto;max-width:100%;padding:10px 16px;margin:8px 0">+ Adicionar forma de pagamento</button>
-</fieldset><button>Salvar</button></form><script>
+</fieldset><button type="submit" id="save-order">Salvar</button></form><script>
 const piecesList = document.getElementById('pieces');
 const pieceTemplate = document.getElementById('piece-template');
 function numberPieces() {
@@ -866,9 +866,12 @@ for (const group of document.querySelectorAll('[data-payments]')) {
  window.addEventListener('online',()=>persist(true));
  document.addEventListener('visibilitychange',()=>{if(document.hidden&&dirty&&!submitting){changed();persist(true);}});
  setInterval(()=>persist(),5000);
+ form.addEventListener('invalid',event=>{err.textContent='Confira o campo: '+(event.target.closest('label')?.textContent.trim()||event.target.name||'valor inválido')+'. '+event.target.validationMessage;err.scrollIntoView({block:'center'});},true);
  form.addEventListener('submit',async event=>{
-  event.preventDefault();if(submitting||readingArt)return;
-  submitting=true;const {data,payload}=collect();
+  event.preventDefault();if(submitting)return;
+  if(readingArt){err.textContent='Aguarde o carregamento das imagens.';return;}
+  let data,payload;try{({data,payload}=collect());}catch(e){err.textContent='Não foi possível preparar os dados: '+e.message;return;}
+  submitting=true;err.textContent='';status.textContent='Salvando pedido…';document.getElementById('save-order').disabled=true;
   try{localStorage.setItem(storageKey,JSON.stringify(payload));}catch{}
   await backup(payload);
   try{
@@ -877,9 +880,9 @@ for (const group of document.querySelectorAll('[data-payments]')) {
    if(res.ok&&res.redirected&&target.origin===location.origin&&/^\/os\/\d+$/.test(target.pathname)){
     await clearBackup();location.assign(target.href);return;
    }
-   err.textContent='Pedido não confirmado. O rascunho foi mantido. Revise os dados e tente novamente.';
+   const html=await res.text();const doc=new DOMParser().parseFromString(html,'text/html');const detail=doc.querySelector('main p')?.textContent||doc.querySelector('p')?.textContent||('HTTP '+res.status);err.textContent='Pedido não confirmado: '+detail+' — rascunho mantido.';err.scrollIntoView({block:'center'});
   }catch{err.textContent='Falha de conexão. O rascunho foi mantido.';}
-  finally{submitting=false;dirty=true;persist(true);}
+  finally{submitting=false;document.getElementById('save-order').disabled=false;dirty=true;persist(true);}
  });
  window.addEventListener('pagehide',()=>{if(!submitting&&dirty){const {payload}=collect();try{localStorage.setItem(storageKey,JSON.stringify(payload));}catch{}backup(payload);}});
 })();
@@ -1075,7 +1078,9 @@ def order_form(title,o=None):
    existing_payments.append((payment,method))
  key=request.args.get('draft') or str(uuid.uuid4())
  d=draft_owned(key,o.id if o else None)
- if d and d.saved_order_id:return redirect('/os/'+str(d.saved_order_id))
+ if d and d.saved_order_id:
+  if not o:return redirect('/os/'+str(d.saved_order_id))
+  key=str(uuid.uuid4());d=None
  return page(title,FORM,o=o,draft_id=key,draft_payload=d.payload if d else {},draft_scope=str(me().id)+':'+str(selected_store()),stages=MATERIAL_STAGES,current_stage=material_stage(o) if o else 'Design',pieces=pieces,kinds=options['kind'],products=options['product'],
              collars=options['collar'],sleeves=options['sleeve'],size_options=tuple(dict.fromkeys((*options['shirt_size'],*options['size'],*PANTS_SIZES,*(size for sizes in piece_size_options(options).values() for size in sizes)))),
              piece_sizes=piece_size_options(options),
