@@ -1040,7 +1040,9 @@ def close_draft(key):
  d=OrderDraft.query.filter_by(id=key,user_id=me().id,store_id=selected_store()).first_or_404()
  if not can('edit' if d.order_id else 'new'):abort(403)
  if d.saved_order_id:return redirect('/?view=completed',code=303)
- o=order_query().filter_by(id=d.order_id,store_id=selected_store()).first_or_404() if d.order_id else None
+ o=Order.query.filter_by(id=d.order_id,store_id=selected_store()).first() if d.order_id else None
+ if d.order_id and (not o or db.session.get(OrderDeletion,d.order_id)):
+  return page('Pedido na lixeira','''<p>O pedido vinculado a este rascunho não está ativo. Restaure a OS original na lixeira antes de fechar o rascunho. Nenhum dado foi excluído.</p><a href="/?view=deleted">Abrir lixeira</a> · <a href="/rascunhos">Voltar aos rascunhos</a>'''),409
  if o and not access(o):abort(403)
  payload=[(k,v) for k,values in d.payload.items() if k not in ('csrf','draft_id','draft_order') for v in values]
  request.form=ImmutableMultiDict(payload+[('csrf',session['csrf']),('draft_id',key)])
