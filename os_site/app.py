@@ -1263,6 +1263,11 @@ def detail(id):
  .os-print-expand:has(.os-gallery) .os-notes-section{flex:0 0 auto}
  .os-print-expand .os-notes{flex:1}
  .no-print{display:none!important}
+ html,body{margin:0!important;padding:0!important;height:auto!important;min-height:0!important}
+ main{display:block!important;margin:0!important;padding:0!important;border:0!important;border-radius:0!important;min-height:0!important;height:auto!important;max-width:none!important}
+ .os-sheet,.os-sheet.os-print-expand,.os-sheet.os-with-values.os-print-expand{display:flex;flex-direction:column;width:194mm;min-height:0;max-width:none;margin:0;box-sizing:border-box;break-inside:avoid}
+ .os-sheet .os-notes-section{flex:1 0 auto;display:flex;flex-direction:column}
+ .os-sheet .os-notes{flex:1}
 }
 </style>
 <div class="os-sheet{% if print_expand %} os-print-expand{% endif %}">
@@ -1297,12 +1302,36 @@ def detail(id):
 
 <div class="no-print" style="margin-top:20px"><button type="button" onclick="printOS(false)">Imprimir sem valores / PDF</button> <button type="button" onclick="printOS(true)">Imprimir com valores</button>
 <script>
-function printOS(withValues){
+function fitOSPrint(){
+ const sheet=document.querySelector('.os-sheet');
+ const mm=document.createElement('div');
+ mm.style.cssText='position:absolute;visibility:hidden;width:194mm;height:280mm;pointer-events:none';
+ document.body.appendChild(mm);
+ const w=mm.offsetWidth,h=mm.offsetHeight;
+ mm.remove();
+ sheet.style.zoom='1';
+ sheet.style.minHeight='0';
+ sheet.style.width=w+'px';
+ const natural=Math.max(sheet.scrollHeight,sheet.getBoundingClientRect().height);
+ const scale=Math.min(1,(h-2)/Math.max(1,natural));
+ sheet.style.zoom=String(scale);
+ sheet.style.minHeight=((h-2)/scale)+'px';
+}
+async function printOS(withValues){
  const sheet=document.querySelector('.os-sheet');
  sheet.classList.toggle('os-with-values',withValues);
+ await Promise.all(Array.from(sheet.querySelectorAll('img'),img=>img.decode?img.decode().catch(()=>{}):Promise.resolve()));
+ if(document.fonts) await document.fonts.ready;
  window.print();
 }
-window.addEventListener('afterprint',()=>document.querySelector('.os-sheet').classList.remove('os-with-values'));
+window.addEventListener('beforeprint',fitOSPrint);
+window.addEventListener('afterprint',()=>{
+ const sheet=document.querySelector('.os-sheet');
+ sheet.classList.remove('os-with-values');
+ sheet.style.removeProperty('zoom');
+ sheet.style.removeProperty('min-height');
+ sheet.style.removeProperty('width');
+});
 </script> {% if can("edit") %}<a href="/os/{{o.id}}/edit">Editar</a>{% endif %}
 {% if can_delete and can("delete") %}<form method="post" action="/os/{{o.id}}/excluir" style="display:inline-block;margin-left:10px" onsubmit="return window.confirm('Mover este pedido para a lixeira?')">
 <input type="hidden" name="csrf" value="{{csrf}}">
