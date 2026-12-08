@@ -639,7 +639,7 @@ function addPiece(piece = {}) {
     fields.dimensions.closest('label').hidden = !isPanel;
     fields.dimensions.closest('label').style.display = isPanel ? 'block' : 'none';
     const kind = fields.kind.value;
-    const sizes = ({{piece_sizes|tojson}})[kind] || [];
+    const sizes = [...(({{piece_sizes|tojson}})[kind] || []), ...(kind === piece.kind ? Object.keys(piece.quantities || {}) : [])];
     const numberSizes = {{pants_sizes|tojson}};
     const childSizes = ['2','4','6','8','10','12','14','16'];
     const letterSizes = ['P','M','G','GG','XG','XGG','EX'];
@@ -900,6 +900,13 @@ SHORT_SIZES=(*LETTER_SIZES,*PANTS_SIZES)
 BABYLOOK_SIZES=tuple(f'{size} Babylook' for size in ('P','M','G','GG','XG','XGG'))
 SHIRT_SIZE_OPTIONS=(*SIZE_OPTIONS[:-1],'XG','XGG',*BABYLOOK_SIZES)
 
+PIECE_SIZE_GROUPS={
+ 'infantil':('Tamanhos infantis',SIZE_OPTIONS[:8]),
+ 'letras':('Tamanhos por letras',LETTER_SIZES),
+ 'babylook':('Tamanhos Babylook',BABYLOOK_SIZES),
+ 'numeracao':('Numeração',PANTS_SIZES),
+}
+
 def size_field(kind):
  return 'shirt_size' if kind in ('Camisa','Blusa','Jaleco') else 'size'
 
@@ -961,15 +968,18 @@ def order_pieces(o):
  return [dict(kind='Camisa',product=o.product or '',collar=o.collar or '',
               sleeve=o.sleeve or '',quantities=quantities,legacy=' | '.join(legacy))]
 
-def submitted_pieces(raw,options):
+def submitted_pieces(raw,options,previous=()):
  try:pieces=json.loads(raw)
  except (ValueError,TypeError):abort(400)
  if not isinstance(pieces,list) or not pieces or len(pieces)>100:abort(400)
  result=[]
+ allowed_sizes={kind:set(sizes) for kind,sizes in piece_size_options(options).items()}
+ for piece in previous:
+  allowed_sizes[piece['kind']].update(piece['quantities'])
  for piece in pieces:
   if not isinstance(piece,dict) or piece.get('kind') not in options['kind']:abort(400)
   quantities=piece.get('quantities')
-  if not isinstance(quantities,dict) or any(size not in piece_size_options(options).get(piece['kind'],[]) or type(qty) is not int or not 1<=qty<=999999 for size,qty in quantities.items()):abort(400)
+  if not isinstance(quantities,dict) or any(size not in allowed_sizes[piece['kind']] or type(qty) is not int or not 1<=qty<=999999 for size,qty in quantities.items()):abort(400)
   clean={'kind':piece['kind'],'quantities':quantities}
   for field in ('product','collar','sleeve'):
    value=piece.get(field,'')
@@ -1092,14 +1102,15 @@ def order_form(title,o=None):
 
 def save(o):
  f=request.form
- options=order_form_options(order_pieces(o) if o.id is not None else (),o.method)
+ previous=order_pieces(o) if o.id is not None else ()
+ options=order_form_options(previous,o.method)
  if o.id is not None:
   for method in payment_breakdown(o):
    if method not in options['method']:options['method'].append(method)
  raw_pieces=f.get('pieces')
  if not raw_pieces or not raw_pieces.strip():
   abort(400,description='As peças não foram carregadas corretamente. Abra o rascunho novamente e confira as peças antes de salvar.')
- pieces=submitted_pieces(raw_pieces,options)
+ pieces=submitted_pieces(raw_pieces,options,previous)
  entries=payment_entries(f,options['method'])
  if entries and not can('pay'):abort(403)
  if o.id is not None and can('pay'):
@@ -1462,7 +1473,12 @@ def manage_order_form():
    values=options[field]
   name=request.form.get('value','').strip()
   action=request.form.get('action')
-  if action=='add' and name and len(name)<=max_length and all(name.casefold()!=v.casefold() for v in values):
+  if is_piece_size and action=='save_groups':
+   selected=set(request.form.getlist('size_group'))
+   if selected.difference(PIECE_SIZE_GROUPS):abort(400)
+   grouped_sizes={size for _,sizes in PIECE_SIZE_GROUPS.values() for size in sizes}
+   values=[size for key,(_,sizes) in PIECE_SIZE_GROUPS.items() if key in selected for size in sizes]+[size for size in values if size not in grouped_sizes]
+  elif action=='add' and name and len(name)<=max_length and all(name.casefold()!=v.casefold() for v in values):
    values.append(name)
   elif action=='remove' and name in values and (field!='kind' or len(values)>1):
    values.remove(name)
@@ -1476,29 +1492,34 @@ def manage_order_form():
  return page('Opções do formulário de pedidos','''{% for category,message in messages %}<p role="{{'alert' if category=='error' else 'status'}}">{{message}}</p>{% endfor %}
  <p>As alterações valem para novos pedidos. Os pedidos já salvos mantêm seus dados. O campo de tecido também aceita digitação livre.</p>
  <style>
-.category-guide{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:22px 0}
-.category-guide article{padding:16px;border:1px solid #506a49;border-radius:12px;background:rgba(143,213,73,.06)}
-.category-guide h3{margin:0 0 10px;color:#b6f46a}
-.category-guide p{margin:6px 0;font-size:14px}
+.size-group-list{display:grid;gap:8px;margin:12px 0}
+.size-group-list label{display:flex;align-items:flex-start;gap:10px;padding:10px;border:1px solid #506a49;border-radius:8px}
+.size-group-list input[type=checkbox]{width:auto;margin:3px 0}
+.size-group-list small{display:block;margin-top:3px}
 .form-options-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}
 .form-options-grid section{padding:14px;border:1px solid #506a49;border-radius:10px;min-width:0}
 </style>
-<h2>Peças e tamanhos por categoria</h2>
-<p>Cada peça mostra somente os tamanhos aplicáveis ao abrir uma OS. Letras e números aparecem em grupos separados.</p>
-<div class="category-guide">
-<article><h3>Camisa / Blusa / Jaleco</h3><p><b>Infantil:</b> 2, 4, 6, 8, 10, 12, 14, 16</p><p><b>Adulto:</b> P, M, G, GG, XG, XGG</p><p><b>Babylook:</b> P a XGG (separado)</p></article>
-<article><h3>Short / Bermuda</h3><p><b>Letras:</b> P, M, G, GG, XG, XGG, EX</p><p><b>Numeração:</b> 34 a 60, pares</p></article>
-<article><h3>Calça</h3><p><b>Somente numeração:</b> 34, 36, 38, 40, 42, 44, 46, 48, 50, 52, 54, 56, 58, 60</p></article>
-<article><h3>Painel</h3><p>Usa medidas em centímetros, sem tamanhos de roupa.</p></article>
-</div>
 <h2>Tamanhos por tipo de peça</h2>
-<p>Escolha uma peça já cadastrada. Abaixo aparecem somente os tamanhos dela, para adicionar ou retirar sem alterar as outras peças.</p>
+<p>Escolha a peça e marque os grupos que devem aparecer na OS. Ao salvar, cada grupo marcado inclui todos os tamanhos da lista.</p>
 <label for="size-piece-picker"><b>Selecione o tipo de peça</b>
 <select id="size-piece-picker">{% for kind in options['kind'] %}<option value="{{loop.index0}}">{{kind}}</option>{% endfor %}</select></label>
 <div id="piece-size-editor">
 {% for kind,sizes in piece_sizes.items() %}
 <section data-piece-size-editor="{{loop.index0}}" {% if not loop.first %}hidden{% endif %} style="border:1px solid #506a49;border-radius:12px;padding:16px;margin:12px 0">
 <h3>Tamanhos de {{kind}}</h3>
+<form method="post">
+<input type="hidden" name="csrf" value="{{csrf}}">
+<input type="hidden" name="field" value="piece_size">
+<input type="hidden" name="piece_kind" value="{{kind}}">
+<div class="size-group-list">
+{% for key,(label,group_sizes) in size_groups.items() %}
+{% set active = group_sizes|select('in',sizes)|list %}
+<label><input type="checkbox" name="size_group" value="{{key}}" {% if active %}checked{% endif %}>
+<span><b>{{label}}</b><small>{{group_sizes|join(', ')}}</small>{% if active and active|length != group_sizes|length %}<small>Ativos atualmente: {{active|join(', ')}}</small>{% endif %}</span></label>
+{% endfor %}
+</div>
+<button name="action" value="save_groups">Salvar grupos</button>
+</form>
 <p><b>Cadastrados:</b> {% if sizes %}{{sizes|join(', ')}}{% else %}Nenhum tamanho cadastrado{% endif %}</p>
 <div class="form-options-grid">
 <form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="field" value="piece_size"><input type="hidden" name="piece_kind" value="{{kind}}">
@@ -1523,7 +1544,7 @@ picker.addEventListener('change',show);show();})();
  <input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="field" value="{{field}}">
  <label>Opção cadastrada<select name="value">{% for option in options[field] %}<option>{{option}}</option>{% endfor %}</select></label>
  <button name="action" value="remove">Retirar opção</button></form>{% endif %}
- </section>{% endfor %}</div>''',fields=ORDER_FORM_FIELDS,options=options,piece_sizes=piece_size_options(options),messages=get_flashed_messages(with_categories=True))
+ </section>{% endfor %}</div>''',fields=ORDER_FORM_FIELDS,options=options,piece_sizes=piece_size_options(options),size_groups=PIECE_SIZE_GROUPS,messages=get_flashed_messages(with_categories=True))
 
 @app.route('/admin',methods=['GET','POST'])
 def admin():
