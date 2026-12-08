@@ -50,12 +50,13 @@ const aiPrompts={
  textos_artes:"Isole as letras e ilustrações da estampa da camisa, sem padronagem de fundo ou tecido. Fundo transparente. Preserve exatamente grafia, formas, proporções e cores visíveis, sem inventar.",
  mangas:"Reproduza a arte plana da manga visível na referência, sem tecido, costuras, perspectiva ou dobras. Preserve somente os elementos confirmados."
 };
-app.get("/api/ai-status",(_,res)=>res.json({configured:Boolean(process.env.OPENAI_API_KEY),model:process.env.OPENAI_IMAGE_MODEL||"gpt-image-1",requiresSeparateApiBilling:true}));
+const paidApiEnabled=()=>process.env.EXTRATOR_ENABLE_PAID_AI==="true"&&Boolean(process.env.OPENAI_API_KEY);
+app.get("/api/ai-status",(_,res)=>res.json({configured:paidApiEnabled(),model:process.env.OPENAI_IMAGE_MODEL||"gpt-image-1",requiresSeparateApiBilling:true}));
 app.post("/api/ai-extract",async(req,res)=>{
  try{
   const {operacao,imagem_base64}=req.body||{};
   if(!Object.hasOwn(aiPrompts,operacao)||typeof imagem_base64!=="string")return res.status(400).json({ok:false,error:"Operação ou imagem inválida"});
-  if(!process.env.OPENAI_API_KEY)return res.status(503).json({ok:false,error:"IA ainda não configurada no servidor. É necessária uma chave de API com faturamento próprio."});
+  if(!paidApiEnabled())return res.status(503).json({ok:false,error:"A extração por API paga está desativada. Use o fluxo de extração no ChatGPT."});
   let png;
   try { const {img}=await readSource(imagem_base64); png=await img.png().toBuffer(); }
   catch(e){return res.status(422).json({ok:false,error:e.message});}
