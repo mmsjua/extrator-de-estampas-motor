@@ -1,15 +1,64 @@
 <!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
-:root{font-family:system-ui,Arial,sans-serif;color-scheme:light dark}body{margin:0;padding:12px}.panel{border:1px solid #8885;border-radius:16px;padding:16px;max-width:560px;margin:auto}h2{margin:0 0 6px;font-size:20px}p{font-size:12px;color:#888}input{max-width:100%;margin:10px 0}canvas{display:block;max-width:100%;border:1px dashed #8888;touch-action:none;cursor:crosshair}.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:14px 0}button{padding:12px 7px;border-radius:10px;border:1px solid #8887;background:transparent;color:inherit;font-size:12px;font-weight:650;cursor:pointer}button:hover{background:#8882}button:disabled{opacity:.4}#status{font-size:12px;white-space:pre-wrap}a{display:inline-block;margin-top:12px}
-</style></head><body><div class="panel"><h2>Extrator de Estampas</h2><p>Envie a camisa. Para recortar uma área, arraste o mouse sobre a imagem. Clique na função desejada.</p><input id="file" type="file" accept="image/png,image/jpeg,image/webp"><canvas id="canvas" width="520" height="300"></canvas><div class="grid" id="grid"></div><div id="status" role="status">Aguardando imagem.</div><a id="download" hidden>Baixar PNG</a><p>Versão experimental: recorte PNG e remoção de branco. Extração inteligente e reconstrução por IA ainda não disponíveis.</p></div>
+:root{font-family:system-ui,Arial,sans-serif;color-scheme:light dark}body{margin:0;padding:12px}.panel{border:1px solid #8885;border-radius:16px;padding:16px;max-width:560px;margin:auto}h2{margin:0 0 6px;font-size:20px}p{font-size:12px;color:#888}input{max-width:100%;margin:10px 0}canvas{display:block;max-width:100%;border:1px dashed #8888;touch-action:none;cursor:crosshair}.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:14px 0}button{padding:12px 7px;border-radius:10px;border:1px solid #8887;background:transparent;color:inherit;font-size:12px;font-weight:650;cursor:pointer}button:hover{background:#8882}button:disabled{opacity:.4}#status{font-size:12px;white-space:pre-wrap}a{display:inline-block;margin-top:12px}[hidden]{display:none!important}
+</style></head><body><div class="panel"><h2>Extrator de Estampas</h2><p>Envie a camisa. Para recortar uma área, arraste o mouse sobre a imagem. Clique na função desejada. Aqui o painel faz recortes; para arte plana e separação, peça a operação no chat.</p><input id="file" type="file" accept="image/png,image/jpeg,image/webp"><canvas id="canvas" width="520" height="300"></canvas><button id="clear" type="button" disabled>Apagar seleção</button><div class="grid" id="grid"></div><div id="status" role="status">Aguardando imagem.</div><a id="download" hidden>Baixar PNG</a><p>O painel mantém o branco original. As operações automáticas neste painel mostram apenas prévias de recorte.</p></div>
 <script>
-const ops=[["fundo","EXTRAIR FUNDO"],["logo","EXTRAIR LOGO"],["frente","EXTRAIR FRENTE"],["costas","EXTRAIR COSTAS"],["fundo_logo","FUNDO + LOGO"],["textos_artes","TEXTOS + ARTES"],["mangas","EXTRAIR MANGAS"],["nova_imagem","NOVA IMAGEM"],["selecionar_area","SELECIONAR ÁREA"]];
+const ops=[["fundo","EXTRAIR FUNDO"],["logo","EXTRAIR LOGO"],["frente","FRENTE COMPLETA + FUNDO + LOGO + INFORMAÇÕES SEPARADAS"],["costas","EXTRAIR COSTAS"],["fundo_logo","FUNDO + LOGO + INFORMAÇÕES SEPARADAS"],["textos_artes","TEXTOS + ARTES"],["mangas","EXTRAIR MANGAS"],["nova_imagem","NOVA IMAGEM"],["selecionar_area","SELECIONAR ÁREA"]];
 const file=document.querySelector("#file"),canvas=document.querySelector("#canvas"),ctx=canvas.getContext("2d"),status=document.querySelector("#status"),download=document.querySelector("#download");
-let data="",img=null,rect=null,start=null;
+const clear=document.querySelector("#clear");
+let data="",img=null,rect=null,start=null,revision=0,running=false;
+function hideDownload(){download.hidden=true;download.removeAttribute("href");}
+clear.onclick=()=>{rect=null;start=null;clear.disabled=true;hideDownload();draw();status.textContent="Seleção apagada. A imagem original continua carregada.";};
 function draw(){ctx.clearRect(0,0,canvas.width,canvas.height);if(img)ctx.drawImage(img,0,0,canvas.width,canvas.height);if(rect){ctx.strokeStyle="#00b5ff";ctx.lineWidth=3;ctx.strokeRect(rect.x*canvas.width,rect.y*canvas.height,rect.w*canvas.width,rect.h*canvas.height)}}
-file.onchange=()=>{const f=file.files[0];if(!f)return;if(f.size>7000000){status.textContent="Imagem maior que 7 MB.";return}const reader=new FileReader();reader.onload=()=>{data=reader.result;img=new Image();img.onload=()=>{canvas.height=Math.round(canvas.width*img.height/img.width);rect=null;draw();status.textContent="Imagem carregada. Escolha uma função.";download.hidden=true};img.src=data};reader.readAsDataURL(f)};
+file.onchange=()=>{
+ const f=file.files[0];if(!f)return;
+ const current=++revision;data="";img=null;rect=null;start=null;clear.disabled=true;hideDownload();draw();
+ if(f.size>7000000){status.textContent="Imagem maior que 7 MB.";return;}
+ if(!["image/png","image/jpeg","image/webp"].includes(f.type)){status.textContent="Selecione PNG, JPEG ou WebP.";return;}
+ status.textContent="Carregando imagem...";
+ const reader=new FileReader();
+ reader.onerror=()=>{if(current===revision)status.textContent="Não consegui ler o arquivo.";};
+ reader.onload=()=>{
+  if(current!==revision)return;
+  const candidate=new Image();
+  candidate.onerror=()=>{if(current===revision)status.textContent="Não consegui abrir essa imagem.";};
+  candidate.onload=()=>{
+   if(current!==revision)return;
+   if(candidate.naturalWidth*candidate.naturalHeight>20000000){status.textContent="Imagem maior que 20 megapixels.";return;}
+   data=reader.result;img=candidate;
+   const scale=Math.min(520/img.naturalWidth,600/img.naturalHeight);
+   canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
+   draw();status.textContent="Imagem carregada. Escolha uma função.";
+  };
+  candidate.src=reader.result;
+ };
+ reader.readAsDataURL(f);
+};
 function point(e){const r=canvas.getBoundingClientRect();return{x:Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),y:Math.max(0,Math.min(1,(e.clientY-r.top)/r.height))}}
-canvas.onpointerdown=e=>{if(!img)return;start=point(e);canvas.setPointerCapture(e.pointerId)};
+canvas.onpointerdown=e=>{if(!img||running)return;start=point(e);hideDownload();canvas.setPointerCapture(e.pointerId)};
 canvas.onpointermove=e=>{if(!start)return;const p=point(e);rect={x:Math.min(start.x,p.x),y:Math.min(start.y,p.y),w:Math.abs(start.x-p.x),h:Math.abs(start.y-p.y)};draw()};
-canvas.onpointerup=()=>{start=null;if(rect&&(rect.w<.005||rect.h<.005))rect=null;draw()};
-for(const [id,label] of ops){const b=document.createElement("button");b.textContent=label;b.onclick=async()=>{if(id==="nova_imagem"){file.click();return}if(!data){status.textContent="Envie a imagem da camisa primeiro.";return}if(!window.openai?.callTool){status.textContent="Abra o painel no aplicativo conectado ao ChatGPT.";return}b.disabled=true;download.hidden=true;status.textContent="Processando "+label+"...";try{const response=await window.openai.callTool("processar_estampa",{operacao:id,imagem_base64:data,area:rect||undefined});const obj=response?.structuredContent||response?.result?.structuredContent;if(!obj?.ok)throw Error(obj?.error||"Não foi possível gerar o PNG.");download.href="data:image/png;base64,"+obj.png_base64;download.download=obj.filename;download.textContent="Baixar "+obj.filename;download.hidden=false;status.textContent=obj.notice||"PNG pronto."}catch(e){status.textContent="Erro: "+e.message}finally{b.disabled=false}};document.querySelector("#grid").append(b)}
+canvas.onpointerup=()=>{start=null;if(rect&&(rect.w<=0||rect.h<=0))rect=null;clear.disabled=!rect;draw()};
+canvas.onpointercancel=()=>{start=null;rect=null;clear.disabled=true;draw();};
+for(const [id,label] of ops){
+ const b=document.createElement("button");b.textContent=label;
+ b.onclick=async()=>{
+  if(id==="nova_imagem"){file.click();return;}
+  if(running)return;
+  if(!data){status.textContent="Envie uma imagem primeiro.";return;}
+  if(id==="selecionar_area"&&!rect){status.textContent="Marque uma área na imagem antes de extrair.";return;}
+  if(!window.openai?.callTool){status.textContent="Abra o painel no ChatGPT para usar a ferramenta.";return;}
+  const current=revision;
+  running=true;b.disabled=true;clear.disabled=true;hideDownload();status.textContent="Processando "+label+"...";
+  try {
+   const response=await window.openai.callTool("processar_estampa",{operacao:id,imagem_base64:data,area:rect||undefined});
+   if(current!==revision)return;
+   const obj=response?.structuredContent||response?.result?.structuredContent;
+   if(!obj?.ok||!obj.png_base64)throw Error(obj?.error||"Não foi possível gerar o PNG.");
+   download.href="data:image/png;base64,"+obj.png_base64;download.download=obj.filename;
+   download.textContent=obj.kind==="previa"?"Baixar prévia do recorte":"Baixar recorte PNG";
+   download.hidden=false;status.textContent=obj.notice||"Recorte PNG pronto.";
+  }catch(e){if(current===revision)status.textContent="Erro: "+e.message;}
+  finally{running=false;b.disabled=false;clear.disabled=!rect;}
+ };
+ document.querySelector("#grid").append(b);
+}
 </script></body></html>
