@@ -68,7 +68,7 @@ export async function exportFlatPrint({imagem_base64,largura_cm,altura_cm,format
   const stats=await img.clone().stats();
   if(!stats.isOpaque) throw new Error("A arte de painel tem transparência; revise as margens sem preencher com branco.");
   const pipeline=img.resize(width,height,{fit:"cover",position:"centre",kernel:"lanczos3"}).keepIccProfile().withMetadata({density:300});
-  const out=await(formato==="png"?pipeline.png({compressionLevel:6}):pipeline.jpeg({quality:95,chromaSubsampling:"4:4:4"})).toBuffer();
+  const out=await(formato==="png"?pipeline.png({compressionLevel:6}):pipeline.jpeg({quality:95,chromaSubsampling:"4:4:4",optimiseCoding:false,progressive:false})).toBuffer();
   if(out.length>limits.output) throw new Error("Arquivo excede o limite de entrega. Se não precisar de PNG, tente JPEG.");
   const {width:actualW,height:actualH,density}=await sharp(out).metadata();
   if(actualW!==width||actualH!==height||density!==300)throw new Error("Tamanho ou DPI não foram confirmados.");

@@ -19,7 +19,7 @@ async function processImage(input){
  }
 }
 function makeServer(){
- const s=new McpServer({name:"extrator-de-estampas",version:"0.4.2"});
+ const s=new McpServer({name:"extrator-de-estampas",version:"0.4.3"});
  s.resource("painel","ui://extrator/painel.html",async()=>({contents:[{uri:"ui://extrator/painel.html",mimeType:"text/html+skybridge",text:html}]}));
  s.tool("abrir_extrator","Abre painel interativo do Extrator de Estampas com 9 botões e upload.",{},async()=>({content:[{type:"text",text:"Painel de extração disponível."}],_meta:{"openai/outputTemplate":"ui://extrator/painel.html"}}));
  s.tool("processar_estampa","Recorta os pixels originais sem apagar branco. Somente Selecionar área entrega o recorte solicitado; as outras operações retornam prévias, não extrações finais.",{
@@ -36,7 +36,7 @@ function makeServer(){
  });
  return s;
 }
-app.get("/health",(_,res)=>res.json({ok:true,version:"0.4.2",image_processing:"native_png_crop",ai_generation:false}));
+app.get("/health",(_,res)=>res.json({ok:true,version:"0.4.3",image_processing:"native_png_crop",ai_generation:false}));
 app.get("/",(_,res)=>res.type("text").send("Extrator de Estampas MCP: conecte /mcp ao ChatGPT."));
 app.use((req,res,next)=>{res.setHeader("Access-Control-Allow-Origin","https://mmsjua.github.io");res.setHeader("Access-Control-Allow-Methods","POST, OPTIONS");res.setHeader("Access-Control-Allow-Headers","Content-Type");if(req.method==="OPTIONS")return res.sendStatus(204);next()});
 app.post("/api/processar",async(req,res)=>{try{const {operacao,imagem_base64,area}=req.body||{};if(!ops.includes(operacao)||typeof imagem_base64!=="string")return res.status(400).json({ok:false,error:"Operação ou imagem inválida"});const result=await processImage({operacao,imagem_base64,area});const data=result.structuredContent||{};res.status(data.ok?200:422).json(data)}catch(e){res.status(500).json({ok:false,error:String(e.message||e)})}});
