@@ -807,9 +807,8 @@ for (const group of document.querySelectorAll('[data-payments]')) {
  const key=form.elements.draft_id.value, scope={{draft_scope|tojson}}, storageKey='osdraft:'+scope+':'+key;
  const orderId={{(o.id if o else '')|tojson}};
  form.action=location.pathname;
- let server={{draft_payload|tojson}}, local=null;
- try{local=JSON.parse(localStorage.getItem(storageKey)||'null');}catch{}
- const restored=local||server;
+ let server={{draft_payload|tojson}};
+ const restored=server;
  if(Object.keys(restored).length)status.textContent='Rascunho recuperado automaticamente';
  function restorePayload(restored){
   for(const [k,v] of Object.entries(restored)){
@@ -829,53 +828,34 @@ for (const group of document.querySelectorAll('[data-payments]')) {
   const payload={};for(const [k,v] of data){if(typeof v==='string'&&!['csrf','draft_id','draft_order'].includes(k))(payload[k]??=[]).push(v);}
   return {data,payload};
  }
- let last=JSON.stringify(server),busy=false,submitting=false,queued=false;
- let baseline=JSON.stringify(collect().payload),dirty=Object.keys(restored).length>0, timer;
- const database=new Promise((resolve,reject)=>{const req=indexedDB.open('osdstak-drafts',1);req.onupgradeneeded=()=>req.result.createObjectStore('drafts');req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});
- database.catch(()=>{});
- async function backup(payload){try{const db=await database;await new Promise((resolve,reject)=>{const tx=db.transaction('drafts','readwrite');tx.objectStore('drafts').put(payload,storageKey);tx.oncomplete=resolve;tx.onerror=reject;tx.onabort=reject;});return true;}catch{return false;}}
- async function clearBackup(){try{localStorage.removeItem(storageKey);const db=await database;db.transaction('drafts','readwrite').objectStore('drafts').delete(storageKey);}catch{}}
- database.then(db=>new Promise((resolve,reject)=>{const req=db.transaction('drafts').objectStore('drafts').get(storageKey);req.onsuccess=()=>resolve(req.result);req.onerror=reject;})).then(saved=>{if(saved&&!local&&JSON.stringify(saved)!==JSON.stringify(server)&&!dirty){restorePayload(saved);dirty=true;status.textContent='Rascunho recuperado do navegador';persist(true);}}).catch(()=>{});
+ let busy=false,submitting=false;
  history.replaceState(null,'',location.pathname+'?draft='+encodeURIComponent(key));
- async function persist(force=false){
-  if(submitting)return;
-  if(busy||readingArt){queued=true;return;}
-  queued=false;
-  const {data,payload}=collect(), snapshot=JSON.stringify(payload);
-  if(!force&&(!dirty||snapshot===last))return;
-  busy=true;status.textContent='Salvando rascunho…';
-  let localOk=false;try{localStorage.setItem(storageKey,snapshot);localOk=true;}catch{}
-  localOk=(await backup(payload))||localOk;
-  try{const res=await fetch('/rascunhos/salvar',{method:'POST',body:new URLSearchParams(data)});if(!res.ok)throw Error('HTTP '+res.status);const result=await res.json();if(!result.ok||result.draft_id!==key)throw Error();last=snapshot;if(JSON.stringify(collect().payload)===snapshot){await clearBackup();}if(result.saved_order_id){await clearBackup();status.textContent='Pedido salvo definitivamente';}else{status.textContent='Rascunho salvo no servidor — disponível na aba Rascunhos';}}
-  catch{status.textContent=localOk?'Cópia local salva — ainda NÃO aparece na aba Rascunhos; tentando enviar':'Rascunho não salvo — tente novamente';}
-  finally{busy=false;if(queued&&!submitting&&!readingArt){queued=false;setTimeout(()=>persist(true),0);}}
+ async function persist(){
+  if(submitting||busy)return;
+  if(readingArt){err.textContent='Aguarde o carregamento das imagens antes de salvar.';return;}
+  busy=true;err.textContent='';status.textContent='Salvando rascunho…';
+  const button=document.getElementById('save-draft');button.disabled=true;
+  try{const {data}=collect();data.set('manual_draft','1');const res=await fetch('/rascunhos/salvar',{method:'POST',body:new URLSearchParams(data)});if(!res.ok)throw Error('HTTP '+res.status);const result=await res.json();if(!result.ok||result.draft_id!==key)throw Error();status.textContent=result.saved_order_id?'Pedido salvo definitivamente':'Rascunho salvo no servidor — disponível na aba Rascunhos';}
+  catch{status.textContent='Rascunho não salvo — tente novamente';}
+  finally{busy=false;button.disabled=false;}
  }
- document.getElementById('save-draft').addEventListener('click',()=>persist(true));
- function changed(){if(submitting)return;dirty=true;const {payload}=collect();try{localStorage.setItem(storageKey,JSON.stringify(payload));}catch{try{localStorage.removeItem(storageKey);}catch{}}backup(payload);clearTimeout(timer);timer=setTimeout(()=>persist(),700);}
- form.addEventListener('input',changed);form.addEventListener('change',changed);
- const observer=new MutationObserver(changed);observer.observe(piecesList,{childList:true});observer.observe(artPreviews,{childList:true});
- window.addEventListener('online',()=>persist(true));
- document.addEventListener('visibilitychange',()=>{if(document.hidden&&dirty&&!submitting){changed();persist(true);}});
- setInterval(()=>persist(),5000);
+ document.getElementById('save-draft').addEventListener('click',persist);
  form.addEventListener('invalid',event=>{err.textContent='Confira o campo: '+(event.target.closest('label')?.textContent.trim()||event.target.name||'valor inválido')+'. '+event.target.validationMessage;err.scrollIntoView({block:'center'});},true);
  form.addEventListener('submit',async event=>{
-  event.preventDefault();if(submitting)return;
+  event.preventDefault();if(submitting||busy)return;
   if(readingArt){err.textContent='Aguarde o carregamento das imagens.';return;}
   let data,payload;try{({data,payload}=collect());}catch(e){err.textContent='Não foi possível preparar os dados: '+e.message;return;}
   submitting=true;err.textContent='';status.textContent='Salvando pedido…';document.getElementById('save-order').disabled=true;
-  try{localStorage.setItem(storageKey,JSON.stringify(payload));}catch{}
-  await backup(payload);
   try{
    const res=await fetch(form.action,{method:'POST',body:new URLSearchParams(data),redirect:'follow'});
    const target=new URL(res.url,location.href);
    if(res.ok&&res.redirected&&target.origin===location.origin&&/^\/os\/\d+$/.test(target.pathname)){
-    await clearBackup();location.assign(target.href);return;
+    location.assign(target.href);return;
    }
-   const html=await res.text();const doc=new DOMParser().parseFromString(html,'text/html');const detail=doc.querySelector('main p')?.textContent||doc.querySelector('p')?.textContent||('HTTP '+res.status);err.textContent='Pedido não confirmado: '+detail+' — rascunho mantido.';err.scrollIntoView({block:'center'});
-  }catch{err.textContent='Falha de conexão. O rascunho foi mantido.';}
-  finally{submitting=false;document.getElementById('save-order').disabled=false;dirty=true;persist(true);}
+   const html=await res.text();const doc=new DOMParser().parseFromString(html,'text/html');const detail=doc.querySelector('main p')?.textContent||doc.querySelector('p')?.textContent||('HTTP '+res.status);err.textContent='Pedido não confirmado: '+detail+' — confira e tente novamente.';err.scrollIntoView({block:'center'});
+  }catch{err.textContent='Falha de conexão. Tente novamente.';}
+  finally{submitting=false;document.getElementById('save-order').disabled=false;status.textContent='Pedido não salvo — tente novamente';}
  });
- window.addEventListener('pagehide',()=>{if(!submitting&&dirty){const {payload}=collect();try{localStorage.setItem(storageKey,JSON.stringify(payload));}catch{}backup(payload);}});
 })();
 </script>'''
 PIECE_KINDS=('Camisa','Short','Bermuda','Painel','Jaleco','Calça','Blusa')
@@ -1057,6 +1037,7 @@ def discard_draft(key):
 
 @app.route('/rascunhos/salvar',methods=['POST'])
 def autosave_draft():
+ if request.form.get('manual_draft')!='1':abort(400)
  if selected_store() is None:abort(403)
  key=request.form.get('draft_id')
  order_id=request.form.get('draft_order',type=int)
@@ -1064,7 +1045,7 @@ def autosave_draft():
  if order_id:
   o=order_query().filter_by(id=order_id).first_or_404()
   if not access(o) or o.store_id!=selected_store():abort(403)
- payload={k:v for k,v in request.form.lists() if k not in ('csrf','draft_id','draft_order')}
+ payload={k:v for k,v in request.form.lists() if k not in ('csrf','draft_id','draft_order','manual_draft')}
  d=draft_store(key,order_id,payload)
  db.session.commit()
  return jsonify(ok=True,draft_id=d.id,saved_order_id=d.saved_order_id)
@@ -1136,12 +1117,9 @@ def commit_draft_order(o,complete=False):
  key=request.form.get('draft_id') or str(uuid.uuid4())
  oid=o.id if o else None
  payload={k:v for k,v in request.form.lists() if k not in ('csrf','draft_id','draft_order')}
- d=draft_store(key,oid,payload)
- if d.saved_order_id:return redirect('/os/'+str(d.saved_order_id))
- db.session.commit()
  try:
   d=draft_owned(key,oid,True)
-  if d.saved_order_id:return redirect('/os/'+str(d.saved_order_id))
+  if d and d.saved_order_id:return redirect('/os/'+str(d.saved_order_id))
   if oid:
    o=order_query().filter_by(id=oid).with_for_update().first_or_404()
    if not access(o):abort(403)
@@ -1150,14 +1128,16 @@ def commit_draft_order(o,complete=False):
   save(o);db.session.flush()
   if complete and not db.session.get(OrderCompletion,o.id):
    db.session.add(OrderCompletion(order_id=o.id))
+  if not d:
+   d=OrderDraft(id=key,user_id=me().id,store_id=selected_store(),order_id=oid,payload={});db.session.add(d)
   d.saved_order_id=o.id;d.payload={}
   db.session.commit()
   return redirect('/?view=completed' if complete else '/os/'+str(o.id),code=303)
  except Exception as exc:
   db.session.rollback()
-  app.logger.exception('Falha ao salvar OS; rascunho preservado')
+  app.logger.exception('Falha ao salvar OS')
   message=exc.description if isinstance(exc,HTTPException) and exc.code==400 else 'Não foi possível salvar o pedido. Revise os campos e tente novamente.'
-  return page('Pedido não salvo','''<p>{{message}}</p><p>Rascunho preservado.</p><a href="{{target}}">Continuar editando</a>''',message=message,target=('/os/'+str(oid)+'/edit' if oid else '/new')+'?draft='+key),400
+  return page('Pedido não salvo','''<p>{{message}}</p><p>Rascunhos salvos anteriormente não foram alterados.</p><a href="{{target}}">Continuar editando</a>''',message=message,target=('/os/'+str(oid)+'/edit' if oid else '/new')+'?draft='+key),400
 
 @app.route('/new',methods=['GET','POST'])
 def new():
