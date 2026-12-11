@@ -512,14 +512,14 @@ def home():
 </div>
 <form method="get" class="no-print stage-filter"><input type="hidden" name="view" value="{{'deleted' if deleted else 'completed' if completed else ''}}"><input type="hidden" name="due" value="{{due_filter or ''}}"><label>Localização do material<select name="stage" onchange="this.form.submit()"><option value="">Todos os setores</option>{% for stage in stages %}<option {% if stage==stage_filter %}selected{% endif %}>{{stage}}</option>{% endfor %}</select></label><button>Filtrar</button></form><div class="orders-table-wrap">
 <table class="orders-table">
-<thead><tr><th>OS</th><th>Cliente</th><th>Localização do material</th><th>Data do pedido</th><th>Entrega</th>{% if show_due %}<th>Prazo</th>{% endif %}<th>Pagamento</th><th>Ação</th></tr></thead>
+<thead><tr><th>OS</th><th>Cliente</th><th>Localização do material</th><th>Data do pedido</th><th>Entrega</th>{% if show_due %}<th>Prazo</th>{% endif %}<th>Ação</th></tr></thead>
 <tbody>{% for order,delivery,status in rows %}
 <tr><td>{% if deleted %}{{'%06d'|format(order.id)}}{% else %}<a href="/os/{{order.id}}">{{'%06d'|format(order.id)}}</a>{% endif %}</td><td>{% if deleted %}{{order.client}}{% else %}<a class="order-client" href="/os/{{order.id}}">{{order.client}}</a>{% endif %}</td><td>{% if show_due and can("stage") %}<form class="stage-form" method="post" action="/os/{{order.id}}/localizacao"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="due" value="{{due_filter or ''}}"><input type="hidden" name="filter_stage" value="{{stage_filter}}"><select name="stage" aria-label="Localização da OS {{order.id}}">{% for stage in stages %}<option {% if stage==material_stage(order) %}selected{% endif %}>{{stage}}</option>{% endfor %}</select><button type="submit">Salvar</button></form>{% else %}{{material_stage(order)}}{% endif %}</td>
 <td>{{local_order_date(order.created)}}</td><td>{{delivery.strftime('%d/%m/%Y') if delivery else '—'}}</td>
 {% if show_due %}<td><span class="due-badge {{status}}">{{statuses[status]}}</span></td>{% endif %}
-<td>{{pct(order)}}% pago</td>
+
 <td>{% if can("delete" if deleted else "finish") %}<form method="post" action="/os/{{order.id}}/{{'restaurar' if deleted else 'reabrir' if completed else 'finalizar'}}"><input type="hidden" name="csrf" value="{{csrf}}"><button type="submit" class="orders-finish">{{'Restaurar pedido' if deleted else 'Reabrir pedido' if completed else 'Finalizar pedido'}}</button></form>{% endif %}</td>
-</tr>{% else %}<tr><td colspan="{{8 if show_due else 7}}">Nenhum pedido {{'excluído' if deleted else 'finalizado' if completed else 'em aberto'}} neste filtro.</td></tr>{% endfor %}</tbody></table></div></section>''',
+</tr>{% else %}<tr><td colspan="{{7 if show_due else 6}}">Nenhum pedido {{'excluído' if deleted else 'finalizado' if completed else 'em aberto'}} neste filtro.</td></tr>{% endfor %}</tbody></table></div></section>''',
  rows=rows,completed=completed,deleted=deleted,show_due=show_due,due_filter=due_filter,statuses=DUE_STATUSES,
  store=store,pct=pct,local_order_date=local_order_date,stages=(*MATERIAL_STAGES,'Não informado'),stage_filter=stage_filter,material_stage=material_stage)
 
@@ -602,16 +602,7 @@ FORM='''<form id="order-form" method="post" enctype="multipart/form-data"><input
 <img alt="" style="display:block;width:100%;height:190px;object-fit:contain;background:#f7faf4;border-radius:5px">
 <label style="font-size:16px;font-weight:800">NOME DO MODELO<input style="font-size:18px;font-weight:750;min-height:50px" maxlength="80" placeholder="Ex.: Gola careca — frente"></label>
 <button type="button">Remover imagem</button></div></template>
-</section><label>Observações<textarea name="notes" style="width:100%">{{o.notes if o else ''}}</textarea></label><div class="grid"><label>Valor total<input name="total" type="number" step=".01" min="0" value="{{o.total if o else ''}}" required></label></div><fieldset data-payments style="margin:12px 0;padding:12px;border:1px solid #648b4a;border-radius:8px">
-<legend>Pagamentos recebidos</legend>
-{% if existing_payments %}<h3>Pagamentos já registrados</h3><p>Altere a forma sem lançar novamente o valor recebido.</p>{% for payment,method in existing_payments %}<label>R$ {{payment.amount}} — Forma de pagamento<select name="existing_method_{{payment.id}}"><option value="" disabled {% if not method %}selected{% endif %}>Selecione</option>{% for m in methods %}<option {% if m==method %}selected{% endif %}>{{m}}</option>{% endfor %}</select></label>{% endfor %}{% endif %}<p>Novos recebimentos (opcional). Preencha o valor somente se recebeu outro pagamento.</p><div data-payment-rows></div>
-<template data-payment-template><div class="grid" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:end;margin:12px 0;padding:12px;border:1px solid #c9d5c4;border-radius:10px">
-<label>Forma de pagamento<select name="pay_method"><option value="">Selecione</option>{% for method in methods %}<option>{{method}}</option>{% endfor %}</select></label>
-<label>Valor recebido<input name="pay_amount" type="number" min=".01" step=".01" placeholder="0,00"></label>
-<button type="button" data-remove-payment style="grid-column:1/-1;justify-self:start;display:inline-block!important;width:fit-content!important;min-width:0!important;max-width:100%!important;padding:10px 16px!important;margin:0!important">Remover forma</button>
-</div></template>
-<button type="button" data-add-payment style="display:inline-block;width:auto;max-width:100%;padding:10px 16px;margin:8px 0">+ Adicionar forma de pagamento</button>
-</fieldset><button type="submit" id="save-order">Salvar</button></form><script>
+</section><label>Observações<textarea name="notes" style="width:100%">{{o.notes if o else ''}}</textarea></label><button type="submit" id="save-order">Salvar</button></form><script>
 const piecesList = document.getElementById('pieces');
 const pieceTemplate = document.getElementById('piece-template');
 function numberPieces() {
@@ -827,7 +818,7 @@ for (const group of document.querySelectorAll('[data-payments]')) {
   }
   try{if(restored.art_models?.[0]){const recovered=JSON.parse(restored.art_models[0]);if(Array.isArray(recovered)){artModels.splice(0,artModels.length,...recovered);renderArtModels();}}
   if(restored.pieces?.[0]){const recovered=JSON.parse(restored.pieces[0]);if(Array.isArray(recovered)&&recovered.length){piecesList.replaceChildren();recovered.forEach(addPiece);}}
-  if(restored.pay_amount){const group=form.querySelector('[data-payments]'), rows=group.querySelector('[data-payment-rows]');rows.replaceChildren();restored.pay_amount.forEach((v,i)=>{group.querySelector('[data-add-payment]').click();const row=rows.lastElementChild;row.querySelector('input').value=v;row.querySelector('select').value=restored.pay_method[i]||'';});}
+  if(restored.pay_amount && form.querySelector('[data-payments]')){const group=form.querySelector('[data-payments]'), rows=group.querySelector('[data-payment-rows]');rows.replaceChildren();restored.pay_amount.forEach((v,i)=>{group.querySelector('[data-add-payment]').click();const row=rows.lastElementChild;row.querySelector('input').value=v;row.querySelector('select').value=restored.pay_method[i]||'';});}
   }catch(e){err.textContent='Parte do rascunho não pôde ser recuperada.';}
  }
  if(Object.keys(restored).length)restorePayload(restored);
@@ -1111,8 +1102,7 @@ def save(o):
  if not raw_pieces or not raw_pieces.strip():
   abort(400,description='As peças não foram carregadas corretamente. Abra o rascunho novamente e confira as peças antes de salvar.')
  pieces=submitted_pieces(raw_pieces,options,previous)
- entries=payment_entries(f,options['method'])
- if entries and not can('pay'):abort(403)
+ entries=[]
  if o.id is not None and can('pay'):
   for payment in Payment.query.filter_by(order_id=o.id).all():
    key='existing_method_'+str(payment.id)
@@ -1133,8 +1123,7 @@ def save(o):
    piece['art_name']=art_names.get(piece['art_id'],'')
  elif f.get('art','').startswith('data:image/') and len(f['art'])<5000000:
   o.art=f['art']
- total=money_amount(f.get('total'))
- if sum(amount for amount,_ in entries)>total-paid(o):abort(400,description='O total do pedido não pode ser menor que os pagamentos já recebidos mais os novos recebimentos.')
+ total=o.total or Decimal(0)
  o.total=total;db.session.flush()
  record=db.session.get(OrderPieces,o.id)
  if record:record.pieces=pieces
@@ -1207,9 +1196,7 @@ def print_draft(key):
  models=submitted_art_models(f['art_models'],order_art_models(original)) if 'art_models' in f else order_art_models(original)
  names={m.get('id'):m['name'] or 'Modelo '+str(i+1) for i,m in enumerate(models)}
  for piece in pieces:piece['art_name']=names.get(piece.get('art_id'),'')
- if can('pay'):
-  for amount,method in payment_entries(f,options['method']):totals[method]=totals.get(method,Decimal(0))+amount
- o=Order(id=d.order_id,store_id=d.store_id,created=original.created if original else d.updated,total=money_amount(f.get('total')))
+ o=Order(id=d.order_id,store_id=d.store_id,created=original.created if original else d.updated,total=original.total if original else Decimal(0))
  for k in ('attendant','client','phone','delivery','notes'):setattr(o,k,f.get(k,''))
  return render_order_sheet(o,draft=d,pieces=pieces,art_models=models,draft_totals=totals)
 
@@ -1352,11 +1339,11 @@ def render_order_sheet(o,draft=None,pieces=None,art_models=None,draft_totals=Non
 {% endif %}
 </div>
 <div class="os-section os-notes-section"><div class="os-bar">OBSERVAÇÕES</div><div class="os-notes">{{o.notes}}</div></div>
-<div class="os-section"><div class="os-bar">APROVAÇÃO E PAGAMENTO</div><div class="os-fields"><div class="os-field"><b>Aprovação da arte:</b> ( ) Sim ( ) Não</div><div class="os-field"><b>Pagamento:</b> {{pct(o)}}% recebido</div></div></div>
-<div class="os-section os-print-values"><div class="os-bar">VALORES DO PEDIDO</div><div class="os-fields"><div class="os-field"><b>Total:</b> R$ {{'%.2f'|format(o.total)|replace('.',',')}}</div><div class="os-field"><b>Valor recebido:</b> R$ {{'%.2f'|format(paid(o))|replace('.',',')}}</div><div class="os-field wide"><b>Restante:</b> R$ {{'%.2f'|format(o.total-paid(o))|replace('.',',')}}</div>{% if payment_methods %}<div class="os-field wide"><b>Formas de pagamento:</b> {% for method,amount in payment_methods.items() %}{{method}}: R$ {{'%.2f'|format(amount)|replace('.',',')}}{% if not loop.last %} · {% endif %}{% endfor %}</div>{% endif %}</div></div>
+<div class="os-section"><div class="os-bar">APROVAÇÃO</div><div class="os-fields"><div class="os-field"><b>Aprovação da arte:</b> ( ) Sim ( ) Não</div></div></div>
+
 </div>
 
-<div class="no-print" style="margin-top:20px"><button type="button" onclick="printOS(false)">Imprimir sem valores / PDF</button> <button type="button" onclick="printOS(true)">Imprimir com valores</button>
+<div class="no-print" style="margin-top:20px"><button type="button" onclick="printOS(false)">Imprimir / PDF</button>
 <script>
 function fitOSPrint(){
  const sheet=document.querySelector('.os-sheet');
@@ -1400,32 +1387,7 @@ window.addEventListener('afterprint',()=>{
 {% if can_delete and can("delete") %}<form method="post" action="/os/{{o.id}}/excluir" style="display:inline-block;margin-left:10px" onsubmit="return window.confirm('Mover este pedido para a lixeira?')">
 <input type="hidden" name="csrf" value="{{csrf}}">
 <button type="submit" style="background:#702a2a;color:white">Excluir pedido</button>
-</form>{% endif %}<p><b>Interno:</b> R$ {{o.total}} total | R$ {{paid(o)}} recebido | R$ {{o.total-paid(o)}} restante</p>{% if payment_methods %}<b>Recebido por forma de pagamento</b><ul>{% for method,amount in payment_methods.items() %}<li>{{method}} — R$ {{amount}}</li>{% endfor %}</ul>{% endif %}<form method="post" action="/os/{{o.id}}/pay"><input type="hidden" name="csrf" value="{{csrf}}"><fieldset data-payments style="margin:12px 0;padding:12px;border:1px solid #648b4a;border-radius:8px">
-<legend>Pagamentos recebidos</legend>
-<div data-payment-rows></div>
-<template data-payment-template><div class="grid" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:end;margin:12px 0;padding:12px;border:1px solid #c9d5c4;border-radius:10px">
-<label>Forma de pagamento<select name="pay_method"><option value="">Selecione</option>{% for method in methods %}<option>{{method}}</option>{% endfor %}</select></label>
-<label>Valor recebido<input name="pay_amount" type="number" min=".01" step=".01" placeholder="0,00"></label>
-<button type="button" data-remove-payment style="grid-column:1/-1;justify-self:start;display:inline-block!important;width:fit-content!important;min-width:0!important;max-width:100%!important;padding:10px 16px!important;margin:0!important">Remover forma</button>
-</div></template>
-<button type="button" data-add-payment style="display:inline-block;width:auto;max-width:100%;padding:10px 16px;margin:8px 0">+ Adicionar forma de pagamento</button>
-</fieldset><button>Registrar pagamentos</button></form><script>
-for (const group of document.querySelectorAll('[data-payments]')) {
- const rows = group.querySelector('[data-payment-rows]');
- const template = group.querySelector('[data-payment-template]');
- function addPaymentRow() {
-  const row = template.content.firstElementChild.cloneNode(true);
-  const method = row.querySelector('select');
-  const amount = row.querySelector('input');
-  method.addEventListener('change', () => { amount.required = false; });
-  amount.addEventListener('input', () => { method.required = Boolean(amount.value); });
-  row.querySelector('[data-remove-payment]').addEventListener('click', () => { row.remove(); });
-  rows.append(row);
- }
- group.querySelector('[data-add-payment]').addEventListener('click', addPaymentRow);
- addPaymentRow();
-}
-</script>{% endif %}</div>''',o=o,s=s,draft=draft,pct=sheet_pct,paid=sheet_paid,methods=order_form_options()['method'],payment_methods=payment_breakdown(o) if draft is None else draft_totals,pieces=pieces,category_totals=category_totals,whatsapp_url=whatsapp_url,can_delete=o.store_id==selected_store(),show_store_logo=bool(s and s.logo),ordered_sizes=ordered_sizes,art_models=art_models,print_expand=print_expand,local_order_date=local_order_date,delivery=delivery_date(o.delivery))
+</form>{% endif %}{% endif %}</div>''',o=o,s=s,draft=draft,pct=sheet_pct,paid=sheet_paid,methods=order_form_options()['method'],payment_methods=payment_breakdown(o) if draft is None else draft_totals,pieces=pieces,category_totals=category_totals,whatsapp_url=whatsapp_url,can_delete=o.store_id==selected_store(),show_store_logo=bool(s and s.logo),ordered_sizes=ordered_sizes,art_models=art_models,print_expand=print_expand,local_order_date=local_order_date,delivery=delivery_date(o.delivery))
 
 @app.route('/os/<int:id>/arquivo/<audience>/<format_name>')
 def download_order_file(id,audience,format_name):
@@ -1448,9 +1410,7 @@ def download_order_file(id,audience,format_name):
   pieces.append((label,'  |  '.join(filter(None,(sizes,piece.get('legacy'))))))
   if quantities:totals[piece['kind']]=totals.get(piece['kind'],0)+sum(quantities.values())
  payment=[]
- if audience=='cliente':
-  received=paid(order)
-  payment=[('Total',order.total or Decimal(0)),('Recebido',received),('Saldo',(order.total or Decimal(0))-received)]
+
  data=dict(title=f'Ordem de serviço {id:06d}',logos=logos,
            fields=[('Loja',store.name),('Cliente',order.client),('WhatsApp',order.phone),
                    ('Atendente',order.attendant),('Data do pedido',local_order_date(order.created)),
