@@ -38,8 +38,8 @@ class AdminActivity(db.Model):
  actor=db.Column(db.String(80))
  action=db.Column(db.String(150))
  created=db.Column(db.DateTime,default=datetime.utcnow)
-PERMISSIONS={'orders':'Visualizar pedidos','new':'Abrir pedidos','edit':'Editar pedidos','delete':'Excluir/restaurar pedidos','finish':'Finalizar pedidos','stage':'Alterar localização','pay':'Registrar pagamentos','finance':'Balanço','reports':'Relatórios','logos':'Alterar logomarcas','stores':'Alternar lojas'}
-PROFILES={'Gerente':list(PERMISSIONS),'Atendente':['orders','new','edit','stage','pay'],'Designer':['orders','stage'],'Impressor':['orders','stage'],'Produção':['orders','stage','finish'],'Financeiro':['orders','pay','finance','reports']}
+PERMISSIONS={'orders':'Visualizar pedidos','new':'Abrir pedidos','edit':'Editar pedidos','delete':'Excluir/restaurar pedidos','finish':'Finalizar pedidos','stage':'Alterar localização','logos':'Alterar logomarcas','stores':'Alternar lojas'}
+PROFILES={'Gerente':list(PERMISSIONS),'Atendente':['orders','new','edit','stage'],'Designer':['orders','stage'],'Impressor':['orders','stage'],'Produção':['orders','stage','finish']}
 def settings_for(u):
  return db.session.get(UserSettings,u.id) if u else None
 def can(permission):
@@ -172,7 +172,7 @@ def protect():
   if request.endpoint=='login':return redirect('/' if me() else '/login?expired=1',code=303)
   abort(403)
  if request.endpoint not in ('setup','login','health','forgot_password','reset_password','general_brand_image') and not me():return redirect('/login')
- gates={'home':'orders','detail':'orders','search':'orders','download_order_file':'orders','new':'new','edit':'edit','change_order_deletion':'delete','complete_order':'finish','reopen_order':'finish','change_material_stage':'stage','pay':'pay','finance':'finance','reports':'reports','manage_logos':'logos','stores_panel':'stores'}
+ gates={'home':'orders','detail':'orders','search':'orders','download_order_file':'orders','new':'new','edit':'edit','change_order_deletion':'delete','complete_order':'finish','reopen_order':'finish','change_material_stage':'stage','manage_logos':'logos','stores_panel':'stores'}
  permission=gates.get(request.endpoint)
  if permission and not can(permission):abort(403)
 def general_brand():
@@ -324,7 +324,7 @@ html[data-theme="light"] [style*="color:#a6ed50"],html[data-theme="light"] [styl
 [data-size-heading]{display:block!important;grid-column:1/-1!important}
 [data-size][disabled],label[hidden],[hidden]{display:none!important}
 @media(max-width:650px){[data-payments] [data-payment-rows] > .grid{grid-template-columns:minmax(0,1fr)!important}}
-}</style><header><button type="button" id="theme-toggle" aria-label="Alternar tema">☀ Tema claro</button><script>(()=>{const b=document.getElementById("theme-toggle"),root=document.documentElement;function update(){const light=root.dataset.theme==="light";b.textContent=light?"☾ Tema escuro":"☀ Tema claro";b.setAttribute("aria-pressed",String(light));}b.addEventListener("click",()=>{root.dataset.theme=root.dataset.theme==="light"?"dark":"light";try{localStorage.setItem("osdstak-theme",root.dataset.theme)}catch(e){}update();});update();})();</script><div class="site-brand">{% if me and not login_page and active_brand_store %}{% if active_brand_store.logo %}<img src="{{url_for('store_brand_image',store_id=active_brand_store.id)}}" alt="Logomarca de {{active_brand_store.name}}">{% else %}<b>{{active_brand_store.name}}</b>{% endif %}{% else %}{% if login_page and has_general_logo %}<img src="{{url_for('general_brand_image')}}" alt="Logomarca do login">{% else %}<b>OS DSTAK</b>{% endif %}{% endif %}</div>{% if me and not login_page %}{% if active_brand_store %}<div class="store-caption">Loja atual: {{active_brand_store.name}}</div>{% endif %}<nav aria-label="Menu principal"><a href="/" {% if request.path=="/" %}aria-current="page"{% endif %}>Pedidos</a>{% if can('new') %}<a href="/new" {% if request.path=="/new" %}aria-current="page"{% endif %}>+ Nova OS</a>{% endif %}{% if can("new") or can("edit") %}<a href="/rascunhos">Rascunhos</a>{% endif %}<a href="/search" {% if request.path=="/search" %}aria-current="page"{% endif %}>Pesquisar</a>{% if can('finance') %}<a href="/finance">Balanço</a>{% endif %}{% if can('reports') %}<a href="/reports">Relatórios</a>{% endif %}{% if can('stores') %}<a href="/stores">Outras Lojas</a>{% endif %}{% if can('logos') %}<a href="/logomarca">Logomarca</a>{% endif %}{% if me.role=='admin' %}<a href="/admin">Administração</a>{% endif %}<a href="/logout">Sair</a></nav>{% endif %}</header><main><h2>{{title}}</h2>'''+body+'</main></html>'
+}</style><header><button type="button" id="theme-toggle" aria-label="Alternar tema">☀ Tema claro</button><script>(()=>{const b=document.getElementById("theme-toggle"),root=document.documentElement;function update(){const light=root.dataset.theme==="light";b.textContent=light?"☾ Tema escuro":"☀ Tema claro";b.setAttribute("aria-pressed",String(light));}b.addEventListener("click",()=>{root.dataset.theme=root.dataset.theme==="light"?"dark":"light";try{localStorage.setItem("osdstak-theme",root.dataset.theme)}catch(e){}update();});update();})();</script><div class="site-brand">{% if me and not login_page and active_brand_store %}{% if active_brand_store.logo %}<img src="{{url_for('store_brand_image',store_id=active_brand_store.id)}}" alt="Logomarca de {{active_brand_store.name}}">{% else %}<b>{{active_brand_store.name}}</b>{% endif %}{% else %}{% if login_page and has_general_logo %}<img src="{{url_for('general_brand_image')}}" alt="Logomarca do login">{% else %}<b>OS DSTAK</b>{% endif %}{% endif %}</div>{% if me and not login_page %}{% if active_brand_store %}<div class="store-caption">Loja atual: {{active_brand_store.name}}</div>{% endif %}<nav aria-label="Menu principal"><a href="/" {% if request.path=="/" %}aria-current="page"{% endif %}>Pedidos</a>{% if can('new') %}<a href="/new" {% if request.path=="/new" %}aria-current="page"{% endif %}>+ Nova OS</a>{% endif %}{% if can("new") or can("edit") %}<a href="/rascunhos">Rascunhos</a>{% endif %}<a href="/search" {% if request.path=="/search" %}aria-current="page"{% endif %}>Pesquisar</a>{% if can('finance') %}{% endif %}{% if can('reports') %}{% endif %}{% if can('stores') %}<a href="/stores">Outras Lojas</a>{% endif %}{% if can('logos') %}<a href="/logomarca">Logomarca</a>{% endif %}{% if me.role=='admin' %}<a href="/admin">Administração</a>{% endif %}<a href="/logout">Sair</a></nav>{% endif %}</header><main><h2>{{title}}</h2>'''+body+'</main></html>'
  return render_template_string(html,title=title,me=user,has_general_logo=bool(general_logo),login_page=login_page,active_brand_store=active_brand_store,csrf=session['csrf'],can=can,**ctx)
 @app.route('/health')
 def health():return {'ok':True}
@@ -1425,6 +1425,7 @@ def download_order_file(id,audience,format_name):
 
 @app.route('/os/<int:id>/pay',methods=['POST'])
 def pay(id):
+ abort(404)
  o=order_query().filter_by(id=id).with_for_update().first_or_404()
  if not access(o):abort(403)
  entries=payment_entries(request.form,order_form_options()['method'])
@@ -1439,6 +1440,7 @@ def search():
  return page('Pesquisar OS','''<form><input name="q" value="{{q}}" placeholder="Cliente, WhatsApp ou OS"><button>Pesquisar</button></form>{% for o in orders %}<p><a href="/os/{{o.id}}">OS {{'%06d'|format(o.id)}} — {{o.client}} — {{o.phone}}</a> · <b>{{material_stage(o)}}</b></p>{% endfor %}''',q=q,orders=orders,material_stage=material_stage)
 @app.route('/finance')
 def finance():
+ abort(404)
  stores=[db.session.get(Store,selected_store())] if selected_store() else []
  rows=[]
  for s in stores:
@@ -1619,7 +1621,7 @@ def admin():
  .access-options label{display:flex;align-items:center;gap:8px;padding:10px;border:1px solid #78916e;border-radius:8px;margin:0}
  .access-options input{width:auto!important;margin:0}.access-card details{margin-top:12px}.access-card summary{cursor:pointer}
  </style><p>Consulte e altere os acessos de cada funcionário em um único lugar.</p>
- <div class="grid"><a href="/admin/formulario">Configurar formulários</a><a href="/logomarca">Logomarcas</a><a href="#lojas" onclick="document.getElementById('lojas').open=true">Cadastrar loja</a><a href="/reports?period=day&store=all">Relatórios gerais</a></div>
+ <div class="grid"><a href="/admin/formulario">Configurar formulários</a><a href="/logomarca">Logomarcas</a><a href="#lojas" onclick="document.getElementById('lojas').open=true">Cadastrar loja</a></div>
  <details class="access-card"><summary><b>+ Cadastrar usuário</b></summary><form method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="kind" value="user"><label>Login<input name="name" required></label><label>Senha<input name="password" type="password" minlength="3" required></label><label>Loja principal<select name="store">{% for st in stores %}<option value="{{st.id}}">{{st.name}}</option>{% endfor %}</select></label><p>Novos funcionários recebem acesso somente à loja principal e perfil Atendente.</p><button>Criar usuário</button></form></details>
  <div class="grid"><section class="access-card"><h3>{{users|length}} usuários</h3>{{stores|length}} lojas cadastradas</section><section class="access-card"><h3>{{users|selectattr('role','equalto','admin')|list|length}} Master</h3>Controle administrativo</section></div>
  {% for category,message in messages %}<p role="status">{{message}}</p>{% endfor %}
@@ -1681,6 +1683,7 @@ def stores_panel():
 
 @app.route('/reports')
 def reports():
+ abort(404)
  from datetime import timedelta
  from sqlalchemy import func
  u=me()
