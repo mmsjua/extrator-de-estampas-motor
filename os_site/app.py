@@ -1042,7 +1042,7 @@ def draft_store(key,order_id,payload):
 def drafts():
  if not (can('new') or can('edit')):abort(403)
  rows=OrderDraft.query.filter_by(user_id=me().id,store_id=selected_store(),saved_order_id=None).order_by(OrderDraft.updated.desc()).all()
- return page('Pedidos','''<style>.draft-tabs{display:flex;gap:8px;flex-wrap:wrap;padding:10px;border:1px solid #40543a;border-radius:10px;background:#162117}.draft-tabs a{padding:10px;color:#dcebd6;text-decoration:none;font-weight:bold}.draft-tabs a[aria-current]{background:#344a31;border-radius:7px}</style><p>Loja atual: <strong>{{store.name if store else 'Sem acesso'}}</strong></p><nav class="draft-tabs"><a href="/">Em aberto</a><a href="/?view=completed">Finalizados</a><a href="/rascunhos" aria-current="page">Rascunhos ({{rows|length}})</a><a href="/?view=deleted">Lixeira</a></nav><p>Pedidos ainda não salvos definitivamente.</p>{% for d in rows %}<div style="padding:12px;border-bottom:1px solid #648b4a"><b>{{(d.payload.get('client') or ['Cliente não informado'])[0] or 'Cliente não informado'}}</b> · {{d.updated.strftime('%d/%m %H:%M')}} UTC <a href="{{('/os/'+d.order_id|string+'/edit') if d.order_id else '/new'}}?draft={{d.id}}">Continuar</a>{% if can('finish') and can('edit' if d.order_id else 'new') %}<form method="post" action="/rascunhos/{{d.id}}/fechar" style="display:inline"><input type="hidden" name="csrf" value="{{csrf}}"><button type="submit" style="background:#397c26;color:white">Fechar pedido</button></form>{% endif %}<form method="post" action="/rascunhos/{{d.id}}/excluir" style="display:inline" onsubmit="return confirm('Excluir este rascunho?')"><input type="hidden" name="csrf" value="{{csrf}}"><button>Excluir</button></form></div>{% else %}<p>Nenhum rascunho salvo no servidor.</p>{% endfor %}''',rows=rows,store=db.session.get(Store,selected_store()) if selected_store() else None)
+ return page('Pedidos','''<style>.draft-tabs{display:flex;gap:8px;flex-wrap:wrap;padding:10px;border:1px solid #40543a;border-radius:10px;background:#162117}.draft-tabs a{padding:10px;color:#dcebd6;text-decoration:none;font-weight:bold}.draft-tabs a[aria-current]{background:#344a31;border-radius:7px}</style><p>Loja atual: <strong>{{store.name if store else 'Sem acesso'}}</strong></p><nav class="draft-tabs"><a href="/">Em aberto</a><a href="/?view=completed">Finalizados</a><a href="/rascunhos" aria-current="page">Rascunhos ({{rows|length}})</a><a href="/?view=deleted">Lixeira</a></nav><p>Pedidos ainda não salvos definitivamente.</p>{% for d in rows %}<div style="padding:12px;border-bottom:1px solid #648b4a"><b>{{(d.payload.get('client') or ['Cliente não informado'])[0] or 'Cliente não informado'}}</b> · {{d.updated.strftime('%d/%m %H:%M')}} UTC <a href="{{('/os/'+d.order_id|string+'/edit') if d.order_id else '/new'}}?draft={{d.id}}">Continuar</a> <a href="/rascunhos/{{d.id}}/imprimir" target="_blank" rel="noopener">Imprimir / PDF</a>{% if can('finish') and can('edit' if d.order_id else 'new') %}<form method="post" action="/rascunhos/{{d.id}}/fechar" style="display:inline"><input type="hidden" name="csrf" value="{{csrf}}"><button type="submit" style="background:#397c26;color:white">Fechar pedido</button></form>{% endif %}<form method="post" action="/rascunhos/{{d.id}}/excluir" style="display:inline" onsubmit="return confirm('Excluir este rascunho?')"><input type="hidden" name="csrf" value="{{csrf}}"><button>Excluir</button></form></div>{% else %}<p>Nenhum rascunho salvo no servidor.</p>{% endfor %}''',rows=rows,store=db.session.get(Store,selected_store()) if selected_store() else None)
 
 @app.route('/rascunhos/<key>/fechar',methods=['POST'])
 def close_draft(key):
@@ -1189,9 +1189,37 @@ def edit(id):
 def detail(id):
  o=order_query().filter_by(id=id).first_or_404()
  if not access(o):abort(403)
+ return render_order_sheet(o)
+
+@app.route('/rascunhos/<key>/imprimir')
+def print_draft(key):
+ d=OrderDraft.query.filter_by(id=key,user_id=me().id,store_id=selected_store(),saved_order_id=None).first_or_404()
+ if not can('edit' if d.order_id else 'new'):abort(403)
+ original=order_query().filter_by(id=d.order_id).first_or_404() if d.order_id else None
+ if original and (not access(original) or original.store_id!=d.store_id):abort(403)
+ f=ImmutableMultiDict([(k,v) for k,values in d.payload.items() for v in values])
+ previous=order_pieces(original)
+ options=order_form_options(previous,original.method if original else None)
+ totals=payment_breakdown(original) if original else {}
+ for method in totals:
+  if method not in options['method']:options['method'].append(method)
+ pieces=submitted_pieces(f.get('pieces'),options,previous)
+ models=submitted_art_models(f['art_models'],order_art_models(original)) if 'art_models' in f else order_art_models(original)
+ names={m.get('id'):m['name'] or 'Modelo '+str(i+1) for i,m in enumerate(models)}
+ for piece in pieces:piece['art_name']=names.get(piece.get('art_id'),'')
+ if can('pay'):
+  for amount,method in payment_entries(f,options['method']):totals[method]=totals.get(method,Decimal(0))+amount
+ o=Order(id=d.order_id,store_id=d.store_id,created=original.created if original else d.updated,total=money_amount(f.get('total')))
+ for k in ('attendant','client','phone','delivery','notes'):setattr(o,k,f.get(k,''))
+ return render_order_sheet(o,draft=d,pieces=pieces,art_models=models,draft_totals=totals)
+
+def render_order_sheet(o,draft=None,pieces=None,art_models=None,draft_totals=None):
+ id=o.id
  s=db.session.get(Store,o.store_id)
  general_logo,_=general_brand()
- pieces=order_pieces(o)
+ if pieces is None:pieces=order_pieces(o)
+ sheet_paid=paid if draft is None else lambda _:sum(draft_totals.values(),Decimal(0))
+ sheet_pct=pct if draft is None else lambda _:round(100*float(sheet_paid(o)/o.total)) if o.total else 0
  category_totals={}
  for piece in pieces:
   quantity=sum(piece['quantities'].values())
@@ -1201,16 +1229,16 @@ def detail(id):
  phone=re.sub(r'\D','',o.phone or '')
  if len(phone) in (10,11):phone='55'+phone
  whatsapp_url=None
- if 10<=len(phone)<=15:
+ if draft is None and 10<=len(phone)<=15:
   whatsapp_url='https://web.whatsapp.com/send?'+urlencode({'phone':phone,'text':f'Olá, {o.client}! Segue a sua ordem de serviço nº {o.id:06d}.'})
- art_models=order_art_models(o)
+ if art_models is None:art_models=order_art_models(o)
  palette=('#1769aa','#a12474','#287c45','#b45309','#6843b5','#007c83','#b92e38','#52631c','#4256a3','#97532b','#8a398f','#246b66')
  for i,model in enumerate(art_models):model['display_color']=palette[i%len(palette)];model['display_id']=model.get('id') or 'legacy-'+str(i+1)
  model_colors={m['display_id']:m['display_color'] for m in art_models}
  for piece in pieces:piece['display_color']=model_colors.get(piece.get('art_id'),'#64748b')
  print_expand=(len(art_models)<=2 and len(pieces)<=4 and len(o.notes or '')<=220
                and (o.notes or '').count('\n')<=3 and not any(piece.get('legacy') for piece in pieces))
- return page('OS %06d'%id,'''<style>
+ return page('Rascunho — impressão' if draft else 'OS %06d'%id,'''<style>
 .os-sheet{--ink:#000;--accent:#a6ed50;--line:#d7e1d4;--soft:#f6faf3;font:12px Arial,sans-serif;color:var(--ink);background:#fff;width:100%;box-sizing:border-box;margin:auto;padding:22px;border:1px solid var(--line);border-radius:12px;print-color-adjust:exact;-webkit-print-color-adjust:exact}
 @media screen{main:has(>.os-sheet){width:calc(100% - 32px);max-width:none;box-sizing:border-box}}
 .os-sheet *{box-sizing:border-box}
@@ -1300,7 +1328,7 @@ def detail(id):
 </style>
 <div class="os-sheet{% if print_expand %} os-print-expand{% endif %}">
 <div class="os-top"><div><div class="os-brands">
-{% if show_store_logo %}<img class="os-logo" src="{{url_for('store_brand_image',store_id=s.id)}}" alt="Logomarca de {{s.name}}">{% endif %}</div><h1>ORDEM DE SERVIÇO</h1><div class="os-sub">Confecção e personalização</div></div><div class="os-number"><b>Nº DA OS</b><p>{{'%06d'|format(o.id)}}</p></div></div>
+{% if show_store_logo %}<img class="os-logo" src="{{url_for('store_brand_image',store_id=s.id)}}" alt="Logomarca de {{s.name}}">{% endif %}</div><h1>ORDEM DE SERVIÇO</h1><div class="os-sub">Confecção e personalização</div></div><div class="os-number"><b>Nº DA OS</b><p>{{'%06d'|format(o.id) if o.id else 'RASCUNHO'}}{% if draft and o.id %} — RASCUNHO{% endif %}</p></div></div>
 <div class="os-fields"><div class="os-field wide"><b>Nome do cliente:</b> {{o.client}}</div><div class="os-field"><b>Telefone / WhatsApp:</b> {{o.phone}}</div><div class="os-field"><b>Atendente:</b> {{o.attendant}}</div><div class="os-field"><b>Data do pedido:</b> {{local_order_date(o.created)}}</div><div class="os-field"><b>Data de entrega:</b> {{delivery.strftime("%d/%m/%Y") if delivery else "—"}}</div></div>
 <div class="os-section os-art-section"><div class="os-bar">ARTES E MODELOS</div>
 {% if art_models %}<div class="os-gallery{% if art_models|length == 1 %} os-single{% endif %}">
@@ -1368,7 +1396,7 @@ window.addEventListener('afterprint',()=>{
  sheet.style.removeProperty('min-height');
  sheet.style.removeProperty('width');
 });
-</script> {% if can("edit") %}<a href="/os/{{o.id}}/edit">Editar</a>{% endif %}
+</script> {% if draft %}<a href="/rascunhos">Voltar aos rascunhos</a>{% else %}{% if can("edit") %}<a href="/os/{{o.id}}/edit">Editar</a>{% endif %}
 {% if can_delete and can("delete") %}<form method="post" action="/os/{{o.id}}/excluir" style="display:inline-block;margin-left:10px" onsubmit="return window.confirm('Mover este pedido para a lixeira?')">
 <input type="hidden" name="csrf" value="{{csrf}}">
 <button type="submit" style="background:#702a2a;color:white">Excluir pedido</button>
@@ -1397,7 +1425,7 @@ for (const group of document.querySelectorAll('[data-payments]')) {
  group.querySelector('[data-add-payment]').addEventListener('click', addPaymentRow);
  addPaymentRow();
 }
-</script></div>''',o=o,s=s,pct=pct,paid=paid,methods=order_form_options()['method'],payment_methods=payment_breakdown(o),pieces=pieces,category_totals=category_totals,whatsapp_url=whatsapp_url,can_delete=o.store_id==selected_store(),show_store_logo=bool(s and s.logo),ordered_sizes=ordered_sizes,art_models=art_models,print_expand=print_expand,local_order_date=local_order_date,delivery=delivery_date(o.delivery))
+</script>{% endif %}</div>''',o=o,s=s,draft=draft,pct=sheet_pct,paid=sheet_paid,methods=order_form_options()['method'],payment_methods=payment_breakdown(o) if draft is None else draft_totals,pieces=pieces,category_totals=category_totals,whatsapp_url=whatsapp_url,can_delete=o.store_id==selected_store(),show_store_logo=bool(s and s.logo),ordered_sizes=ordered_sizes,art_models=art_models,print_expand=print_expand,local_order_date=local_order_date,delivery=delivery_date(o.delivery))
 
 @app.route('/os/<int:id>/arquivo/<audience>/<format_name>')
 def download_order_file(id,audience,format_name):
