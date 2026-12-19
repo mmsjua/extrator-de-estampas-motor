@@ -376,31 +376,47 @@ async function ordersPage(){
 }
 async function catalogPage(){
  const [items,configs]=await Promise.all([api('catalogo'),api('catalogo/opcoes')]);
- const defaults=['P','M','G','GG','XG','XGG','EX',...Array.from({length:8},(_,i)=>String((i+1)*2)),...Array.from({length:16},(_,i)=>String(34+i*2)),'Babylook P','Babylook M','Babylook G','Babylook GG'];
  const fabrics=['PPFlex','Dry Fit','Dry Fit UV','Poliéster','Algodão','Malha PV','Helanca','Suplex','Poliamida','Piquet','Microfibra','Tactel'];
+ const groups=[
+  ['Adulto',['P','M','G','GG','XG','XGG','EX']],
+  ['Infantil',Array.from({length:8},(_,i)=>String((i+1)*2))],
+  ['Babylook',['Babylook P','Babylook M','Babylook G','Babylook GG','Babylook XG']],
+  ['Numeração',Array.from({length:16},(_,i)=>String(34+i*2))]
+ ];
  const products=[...new Set(items.map(x=>x.name))];
- const configure=()=>{
- if(!products.length){message('Cadastre primeiro um produto.',true);return}
- question('Tecidos e tamanhos do produto',[
-  select('name','Produto',products,'',true),
-  para('Marque os tecidos disponíveis e os tamanhos que aparecerão na geração de pedidos.','muted'),
-  el('div',{class:'stack'},el('strong',{},'Tecidos'),...fabrics.map(v=>el('label',{},el('input',{type:'checkbox',name:'fabric_choice',value:v}), ' '+v))),
-  el('div',{class:'stack'},el('strong',{},'Tamanhos'),...defaults.map(v=>el('label',{},el('input',{type:'checkbox',name:'size_choice',value:v}), ' '+v)))
- ],async d=>{
-  const fabricsChosen=[...form.querySelectorAll('[name=fabric_choice]:checked')].map(x=>x.value);
-  const sizesChosen=[...form.querySelectorAll('[name=size_choice]:checked')].map(x=>x.value);
-  return api('catalogo/opcoes',{name:d.name,fabrics:fabricsChosen,sizes:sizesChosen});
+ const details=el('div',{class:'stack'});
+ const editors=products.map(name=>{
+  const cfg=configs.find(x=>x.name===name)||{fabrics:[],sizes:[]};
+  const panel=el('details',{class:'card'});
+  const body=el('div',{class:'stack'});
+  const makeGroup=(title,values,key,chosen)=>{
+   const checks=values.map(v=>el('label',{class:'inline'},el('input',{type:'checkbox',name:key,value:v,checked:chosen.includes(v)}),' '+v));
+   const group=el('div',{class:'stack'},el('strong',{},title),el('div',{class:'actions'},...checks));
+   return group;
+  };
+  body.append(makeGroup('Tecidos disponíveis',fabrics,'fabric_choice',cfg.fabrics));
+  for(const [label,values] of groups)body.append(makeGroup('Tamanhos '+label,values,'size_choice',cfg.sizes));
+  const status=el('span',{class:'muted'});
+  body.append(row(button('Salvar tecidos e tamanhos',async()=>{
+   const selected=key=>[...body.querySelectorAll('input[name="'+key+'"]:checked')].map(x=>x.value);
+   const sizes=selected('size_choice');
+   if(!sizes.length){status.textContent='Marque pelo menos um tamanho.';return}
+   try{await api('catalogo/opcoes',{name,fabrics:selected('fabric_choice'),sizes});status.textContent='Opções salvas neste PDV. Os próximos pedidos usarão estes tamanhos.'}
+   catch(e){status.textContent=e.message}
+  },true),status));
+  panel.append(el('summary',{},name+' · '+(cfg.sizes.length?cfg.sizes.length+' tamanhos cadastrados':'Configurar tamanhos')),body);
+  return panel;
  });
- const productField=form.querySelector('[name=name]');
- function restore(){const cfg=configs.find(x=>x.name===productField.value);
-  for(const input of form.querySelectorAll('[name=fabric_choice],[name=size_choice]'))input.checked=!!cfg&&(input.name==='fabric_choice'?cfg.fabrics:cfg.sizes).includes(input.value);
- }
- productField.addEventListener('change',restore);restore();
- };
- return [heading('Cadastre o preço unitário a partir de cada quantidade.',me.master?button('Configurar tecidos e tamanhos',configure,true):null,me.master?button('Salvar faixa de preço',()=>question('Faixa de preço',[
-   field('name','Produto','text',{required:true,maxlength:120}),number('minimum','Quantidade mínima',{required:true,min:1,max:100000,value:1}),price('price','Preço por peça (R$)',{required:true,min:'.01'})
- ],d=>api('catalogo',d)),true):null),
- section('Preços vigentes',table(['Produto','A partir de','Preço unitário'],items.map(i=>[i.name,i.minimum,brl(i.price)])))];
+ return [
+  heading('Cadastro de produtos · tecidos e tamanhos integrados aos pedidos',
+   me.master?button('Cadastrar produto / preço atual',()=>question('Faixa de preço',[
+    field('name','Produto','text',{required:true,maxlength:120}),
+    number('minimum','Quantidade mínima',{required:true,min:1,max:100000,value:1}),
+    price('price','Preço por peça (R$)',{required:true,min:'.01'})
+   ],d=>api('catalogo',d)),true):null),
+  section('Produtos cadastrados',products.length?el('div',{class:'stack'},...editors):para('Cadastre um produto para configurar os tecidos e tamanhos.','muted')),
+  section('Preços vigentes (sem alterações)',table(['Produto','A partir de','Preço unitário'],items.map(i=>[i.name,i.minimum,brl(i.price)])))
+ ];
 }
 async function accountsPage(){
  const ac=await api('contas');
