@@ -159,8 +159,9 @@ function lineEditor(container,products,item={},discountDefault=0,options={}){
    const cfg=options[productSelect.value];
    const previous=Object.create(null);
    if(item.sizes)Object.assign(previous,item.sizes);
-   if(!cfg||!cfg.sizes?.length){sizesField.parentElement.hidden=false;sizeArea.replaceChildren();return}
+   if(!cfg||!cfg.sizes?.length){sizesField.parentElement.hidden=false;sizesField.required=true;sizeArea.replaceChildren();return}
    sizesField.parentElement.hidden=true;
+   sizesField.required=false;
    sizeArea.replaceChildren(para('Tamanhos cadastrados · informe a quantidade de cada tamanho','muted'));
    const grid=el('div',{class:'actions'});
    for(const size of cfg.sizes){grid.append(number('size_qty',''+size,{min:0,max:100000,step:1,value:previous[size]||0,'data-size':size}))}
@@ -378,7 +379,9 @@ async function catalogPage(){
  const defaults=['P','M','G','GG','XG','XGG','EX',...Array.from({length:8},(_,i)=>String((i+1)*2)),...Array.from({length:16},(_,i)=>String(34+i*2)),'Babylook P','Babylook M','Babylook G','Babylook GG'];
  const fabrics=['PPFlex','Dry Fit','Dry Fit UV','Poliéster','Algodão','Malha PV','Helanca','Suplex','Poliamida','Piquet','Microfibra','Tactel'];
  const products=[...new Set(items.map(x=>x.name))];
- const configure=()=>question('Tecidos e tamanhos do produto',[
+ const configure=()=>{
+ if(!products.length){message('Cadastre primeiro um produto.',true);return}
+ question('Tecidos e tamanhos do produto',[
   select('name','Produto',products,'',true),
   para('Marque os tecidos disponíveis e os tamanhos que aparecerão na geração de pedidos.','muted'),
   el('div',{class:'stack'},el('strong',{},'Tecidos'),...fabrics.map(v=>el('label',{},el('input',{type:'checkbox',name:'fabric_choice',value:v}), ' '+v))),
@@ -388,6 +391,12 @@ async function catalogPage(){
   const sizesChosen=[...form.querySelectorAll('[name=size_choice]:checked')].map(x=>x.value);
   return api('catalogo/opcoes',{name:d.name,fabrics:fabricsChosen,sizes:sizesChosen});
  });
+ const productField=form.querySelector('[name=name]');
+ function restore(){const cfg=configs.find(x=>x.name===productField.value);
+  for(const input of form.querySelectorAll('[name=fabric_choice],[name=size_choice]'))input.checked=!!cfg&&(input.name==='fabric_choice'?cfg.fabrics:cfg.sizes).includes(input.value);
+ }
+ productField.addEventListener('change',restore);restore();
+ };
  return [heading('Cadastre o preço unitário a partir de cada quantidade.',me.master?button('Configurar tecidos e tamanhos',configure,true):null,me.master?button('Salvar faixa de preço',()=>question('Faixa de preço',[
    field('name','Produto','text',{required:true,maxlength:120}),number('minimum','Quantidade mínima',{required:true,min:1,max:100000,value:1}),price('price','Preço por peça (R$)',{required:true,min:'.01'})
  ],d=>api('catalogo',d)),true):null),
