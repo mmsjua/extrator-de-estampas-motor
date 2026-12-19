@@ -17,6 +17,7 @@ STAGES = ('Aguardando entrada', 'Design', 'Impressão', 'Produção', 'Disponív
 BR = ZoneInfo('America/Recife')
 PRODUCTION_ROLES={'Design':'design','Impressão':'impressao','Produção':'producao'}
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS f_product_options(store TEXT NOT NULL, name TEXT NOT NULL, fabrics TEXT NOT NULL, sizes TEXT NOT NULL, PRIMARY KEY(store,name));
 CREATE TABLE IF NOT EXISTS f_users(name TEXT PRIMARY KEY, password TEXT NOT NULL, role TEXT NOT NULL, stores TEXT NOT NULL, active INTEGER NOT NULL, flags TEXT NOT NULL, discount INTEGER NOT NULL, pin TEXT);
 CREATE TABLE IF NOT EXISTS f_settings(store TEXT PRIMARY KEY, validity INTEGER NOT NULL DEFAULT 30, deposit INTEGER NOT NULL DEFAULT 50);
 CREATE TABLE IF NOT EXISTS f_clients(id INTEGER PRIMARY KEY, store TEXT NOT NULL, name TEXT NOT NULL, contact TEXT NOT NULL, UNIQUE(store,contact));
@@ -177,6 +178,8 @@ def price_lines(db,s,u,d):
         quantities=x.get('sizes')
         if not isinstance(quantities,dict) or not 1<=len(quantities)<=25: raise Problem('Informe quantidades por tamanho.')
         sizes={text(k,24):integer(v,1,100000) for k,v in quantities.items()}
+        configured=one(db,'SELECT sizes FROM f_product_options WHERE store=? AND name=?',(s,product))
+        if configured and any(size not in obj(configured['sizes']) for size in sizes): raise Problem(f'Tamanho não cadastrado para {product}.')
         if '' in sizes or len(sizes)!=len(quantities): raise Problem('Tamanhos inválidos ou repetidos.')
         quantity=sum(sizes.values())
         if quantity>100000: raise Problem('Quantidade acima do limite.')
@@ -497,6 +500,8 @@ def api(endpoint):
                 return jsonify(rows(db,'SELECT c.*,COALESCE((SELECT SUM(amount) FROM f_credit WHERE client=c.id),0) credit FROM f_clients c WHERE store=? ORDER BY name LIMIT 500',(s,)))
             if endpoint=='catalogo':
                 return jsonify(rows(db,'SELECT p.* FROM products p WHERE store=? AND id=(SELECT MAX(id) FROM products WHERE store=p.store AND name=p.name AND minimum=p.minimum) ORDER BY name,minimum',(s,)))
+            if endpoint=='catalogo/opcoes':
+                return jsonify([{'name':r['name'],'fabrics':obj(r['fabrics']),'sizes':obj(r['sizes'])} for r in rows(db,'SELECT name,fabrics,sizes FROM f_product_options WHERE store=? ORDER BY name',(s,))])
             if endpoint=='contas':
                 return jsonify(rows(db,'SELECT * FROM accounts WHERE store=? AND active=1 ORDER BY kind,name',(s,)))
             if endpoint=='usuarios':
@@ -547,6 +552,17 @@ def api(endpoint):
                 cid=db.execute('INSERT INTO f_clients(store,name,contact) VALUES(?,?,?)',(s,name,contact)).lastrowid
                 log(db,s,n,'cliente cadastrado',cid)
                 result={'id':cid,'message':'Cliente cadastrado.'}
+        elif endpoint=='catalogo/opcoes':
+            need(u,'administrar')
+            product=text(d.get('name'))
+            if not product or not one(db,'SELECT 1 FROM products WHERE store=? AND name=?',(s,product)): raise Problem('Cadastre primeiro o produto no catálogo.')
+            fabrics=d.get('fabrics'); sizes=d.get('sizes')
+            if not isinstance(fabrics,list) or not isinstance(sizes,list) or len(fabrics)>30 or len(sizes)>60: raise Problem('Opções de produto inválidas.')
+            if any(not isinstance(v,str) or not v.strip() or len(v)>60 for v in fabrics+sizes): raise Problem('Revise tecidos e tamanhos.')
+            fabrics=list(dict.fromkeys(v.strip() for v in fabrics)); sizes=list(dict.fromkeys(v.strip() for v in sizes))
+            if not sizes: raise Problem('Selecione ao menos um tamanho.')
+            db.execute('INSERT INTO f_product_options(store,name,fabrics,sizes) VALUES(?,?,?,?) ON CONFLICT(store,name) DO UPDATE SET fabrics=excluded.fabrics,sizes=excluded.sizes',(s,product,js(fabrics),js(sizes)))
+            log(db,s,n,'opções de produto',product,{'fabrics':fabrics,'sizes':sizes})
         elif endpoint=='catalogo':
             need(u,'administrar')
             product=text(d.get('name'))
