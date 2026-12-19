@@ -145,24 +145,45 @@ async function clientPage(){
     field('name','Nome','text',{required:true,maxlength:120}),field('contact','Telefone','tel',{required:true,maxlength:22})
  ],d=>api('clientes',d)),true)),section('Clientes',table(['Nome','Telefone','Crédito'],cs.map(c=>[c.name,c.contact,brl(c.credit)])))];
 }
-function lineEditor(container,products,item={},discountDefault=0){
+function lineEditor(container,products,item={},discountDefault=0,options={}){
  const controls=el('div',{class:'item lineItem'},row(el('strong',{},'Peça'),button('Remover',()=>{if(container.children.length>1)controls.remove()})),
    select('product','Produto',[['','Selecione'],...products],item.product||'',true),
    field('sizes','Tamanhos e quantidades (ex.: P:2, G:3)','text',{required:true,maxlength:350,value:item.sizes?Object.entries(item.sizes).map(([k,v])=>k+':'+v).join(', '):''}),
    field('collar','Gola / configuração','text',{maxlength:120,value:item.collar||''}),field('item_notes','Observações da peça','text',{maxlength:300,value:item.notes||''}),
    number('item_discount','Desconto da peça (%)',{min:0,max:100,value:item.discount||discountDefault}));
+ const productSelect=controls.querySelector('[name=product]');
+ const sizesField=controls.querySelector('[name=sizes]');
+ const sizeArea=el('div',{class:'stack'});
+ sizesField.parentElement.after(sizeArea);
+ function refreshSizes(){
+   const cfg=options[productSelect.value];
+   const previous=Object.create(null);
+   if(item.sizes)Object.assign(previous,item.sizes);
+   if(!cfg||!cfg.sizes?.length){sizesField.parentElement.hidden=false;sizeArea.replaceChildren();return}
+   sizesField.parentElement.hidden=true;
+   sizeArea.replaceChildren(para('Tamanhos cadastrados · informe a quantidade de cada tamanho','muted'));
+   const grid=el('div',{class:'actions'});
+   for(const size of cfg.sizes){grid.append(number('size_qty',''+size,{min:0,max:100000,step:1,value:previous[size]||0,'data-size':size}))}
+   sizeArea.append(grid);
+   if(cfg.fabrics?.length){sizeArea.append(select('fabric','Tecido',cfg.fabrics,item.fabric||'',false))}
+ }
+ productSelect.addEventListener('change',()=>{item={};refreshSizes()});refreshSizes();
  container.append(controls);
 }
 function lines(container){
  return [...container.children].map(elm=>{
   const get=k=>elm.querySelector('[name='+k+']').value;
   const sizes=Object.create(null);
-  for(const raw of get('sizes').split(/[,;]+/)){
+  const quantityFields=[...elm.querySelectorAll('[name=size_qty]')];
+  if(quantityFields.length){for(const input of quantityFields){const qty=Number(input.value);if(!Number.isInteger(qty)||qty<0)throw Error('Quantidade inválida.');if(qty>0)sizes[input.dataset.size]=qty;}}
+  else for(const raw of get('sizes').split(/[,;]+/)){
     const m=raw.trim().match(/^([^:]+):\s*([0-9]+)$/);
     if(!m||Object.hasOwn(sizes,m[1].trim()))throw Error('Use tamanhos únicos no formato P:2, G:3.');
     sizes[m[1].trim()]=m[2];
   }
-  return {product:get('product'),sizes,collar:get('collar'),notes:get('item_notes'),discount:get('item_discount')||0};
+  if(!Object.keys(sizes).length)throw Error('Informe pelo menos um tamanho e sua quantidade.');
+  const fabric=elm.querySelector('[name=fabric]')?.value||'';
+  return {product:get('product'),sizes,collar:get('collar'),notes:[fabric?'Tecido: '+fabric:'',get('item_notes')].filter(Boolean).join(' · '),discount:get('item_discount')||0};
  });
 }
 async function artValue(d,scope=form){
@@ -174,19 +195,20 @@ async function artValue(d,scope=form){
 const artFields=()=>[field('art_file','Anexar arte (PNG, JPEG ou WebP)','file',{accept:'image/png,image/jpeg,image/webp'}),field('artwork','Ou informe o link HTTPS da arte','url')];
 async function pricingForm(mode,path,previous=null){
  try{
- const [cat,cs]=await Promise.all([api('catalogo'),api('clientes')]);
+ const [cat,cs,configs]=await Promise.all([api('catalogo'),api('clientes'),api('catalogo/opcoes')]);
+ const options=Object.fromEntries(configs.map(x=>[x.name,x]));
  const products=[...new Set(cat.map(x=>x.name))];
  if(!products.length){message('Cadastre uma faixa de preço antes de continuar.',true);return}
  if(!cs.length&&mode!=='extra'){message('Cadastre um cliente antes de continuar.',true);return}
  const box=el('div',{class:'stack'});
- (previous?.items||[{}]).forEach(i=>lineEditor(box,products,i));
+ (previous?.items||[{}]).forEach(i=>lineEditor(box,products,i,0,options));
  const isQuote=mode==='quote'||mode==='revise';
  const data=[
    ...(mode==='extra'||mode==='revise'?[]:[select('client','Cliente',cs.map(c=>[c.id,c.name+' · '+c.contact]),previous?.client||'',true)]),
    ...(!isQuote?[field('due','Data de entrega','date',{required:mode==='extra'}),...artFields()]:[number('validity','Validade (dias)',{min:1,max:365,value:me.settings.validity})]),
    ...(mode==='extra'?[field('reuse_art','Reutilizar a arte da primeira OS','checkbox',{checked:true})]:[]),
    ...(mode==='order'?[field('external','Referência da OS de origem, se houver','text',{maxlength:100})]:[]),
-   box,button('Adicionar peça',()=>lineEditor(box,products)),number('discount','Desconto geral (%)',{value:previous?.discount||0,min:0,max:100}),
+   box,button('Adicionar peça',()=>lineEditor(box,products,{},0,options)),number('discount','Desconto geral (%)',{value:previous?.discount||0,min:0,max:100}),
    field('notes','Observações gerais','textarea',{maxlength:1600,value:previous?.notes||''}),
    el('details',{},el('summary',{},'Autorizar um desconto acima do limite'),authFields()),
    para('O valor final usa a faixa de preço da quantidade e o desconto autorizado.','muted')];
@@ -352,8 +374,21 @@ async function ordersPage(){
    ]))):null];
 }
 async function catalogPage(){
- const items=await api('catalogo');
- return [heading('Cadastre o preço unitário a partir de cada quantidade.',me.master?button('Salvar faixa de preço',()=>question('Faixa de preço',[
+ const [items,configs]=await Promise.all([api('catalogo'),api('catalogo/opcoes')]);
+ const defaults=['P','M','G','GG','XG','XGG','EX',...Array.from({length:8},(_,i)=>String((i+1)*2)),...Array.from({length:16},(_,i)=>String(34+i*2)),'Babylook P','Babylook M','Babylook G','Babylook GG'];
+ const fabrics=['PPFlex','Dry Fit','Dry Fit UV','Poliéster','Algodão','Malha PV','Helanca','Suplex','Poliamida','Piquet','Microfibra','Tactel'];
+ const products=[...new Set(items.map(x=>x.name))];
+ const configure=()=>question('Tecidos e tamanhos do produto',[
+  select('name','Produto',products,'',true),
+  para('Marque os tecidos disponíveis e os tamanhos que aparecerão na geração de pedidos.','muted'),
+  el('div',{class:'stack'},el('strong',{},'Tecidos'),...fabrics.map(v=>el('label',{},el('input',{type:'checkbox',name:'fabric_choice',value:v}), ' '+v))),
+  el('div',{class:'stack'},el('strong',{},'Tamanhos'),...defaults.map(v=>el('label',{},el('input',{type:'checkbox',name:'size_choice',value:v}), ' '+v)))
+ ],async d=>{
+  const fabricsChosen=[...form.querySelectorAll('[name=fabric_choice]:checked')].map(x=>x.value);
+  const sizesChosen=[...form.querySelectorAll('[name=size_choice]:checked')].map(x=>x.value);
+  return api('catalogo/opcoes',{name:d.name,fabrics:fabricsChosen,sizes:sizesChosen});
+ });
+ return [heading('Cadastre o preço unitário a partir de cada quantidade.',me.master?button('Configurar tecidos e tamanhos',configure,true):null,me.master?button('Salvar faixa de preço',()=>question('Faixa de preço',[
    field('name','Produto','text',{required:true,maxlength:120}),number('minimum','Quantidade mínima',{required:true,min:1,max:100000,value:1}),price('price','Preço por peça (R$)',{required:true,min:'.01'})
  ],d=>api('catalogo',d)),true):null),
  section('Preços vigentes',table(['Produto','A partir de','Preço unitário'],items.map(i=>[i.name,i.minimum,brl(i.price)])))];
