@@ -1541,7 +1541,7 @@ def admin():
     if len(f.get('password',''))<3:abort(400)
     u.password=generate_password_hash(f['password']);p.session_version+=1
     RecoveryToken.query.filter_by(user_id=u.id).delete()
-    if u.id==me().id:session['version']=p.session_version
+    if u.id==session.get('uid'):session['version']=p.session_version
    elif kind=='active':
     if u.role=='admin':abort(400)
     p.active=not p.active;p.session_version+=1
